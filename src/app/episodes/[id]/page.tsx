@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { getEpisode, getEpisodes } from "@/lib/episodes";
+import { Spinner } from "@/components/spinner";
 import { EpisodeDetails } from "./episode-details";
 
 // Prerender every known episode at build time. With cacheComponents on, this
@@ -25,7 +26,8 @@ export async function generateMetadata({
 // URL-specific part streams in inside the boundary.
 export default function EpisodePage({ params }: PageProps<"/episodes/[id]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-6 py-16 font-sans">
+    // pb-28 leaves room at the bottom so the floating bar never covers text.
+    <main className="mx-auto w-full max-w-3xl px-6 pt-16 pb-28 font-sans">
       <Link href="/" className="text-sm text-zinc-500 hover:underline">
         ← All episodes
       </Link>
@@ -38,10 +40,12 @@ export default function EpisodePage({ params }: PageProps<"/episodes/[id]">) {
 
 function EpisodeSkeleton() {
   return (
-    <div className="mt-6 animate-pulse space-y-4">
-      <div className="h-4 w-48 rounded bg-zinc-200 dark:bg-zinc-800" />
-      <div className="h-8 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
-      <div className="h-24 rounded bg-zinc-200 dark:bg-zinc-800" />
+    <div className="mt-6">
+      <Spinner label="Loading episode" />
+      <div className="mt-4 animate-pulse space-y-4">
+        <div className="h-8 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
+        <div className="h-24 rounded bg-zinc-200 dark:bg-zinc-800" />
+      </div>
     </div>
   );
 }
