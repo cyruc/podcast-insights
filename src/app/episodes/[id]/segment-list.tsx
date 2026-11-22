@@ -1,10 +1,10 @@
 "use client";
 
-// The only Client Component on the page: it needs state for the filter
-// buttons, so it runs in the browser. It sits at the leaf of the tree and
-// receives plain data (segments) from its Server Component parent.
+// A Client Component: it needs state for the filter, so it runs in the
+// browser. It sits at the leaf of the tree and receives plain data (segments)
+// from its Server Component parent.
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Segment, SegmentType } from "@/lib/episodes";
 import { formatTime } from "@/lib/format";
 
@@ -34,6 +34,32 @@ const badgeLabels: Record<SegmentType, string> = {
 export function SegmentList({ segments }: { segments: Segment[] }) {
   const [filter, setFilter] = useState<Filter>("all");
 
+  // The dark highlight is one element that slides between the buttons. The
+  // buttons have different widths, so its position and width are measured
+  // from the selected button instead of being hard-coded.
+  const [highlight, setHighlight] = useState<{
+    left: number;
+    width: number;
+  } | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
+    const measure = () => {
+      const selected = group.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (selected) {
+        setHighlight({ left: selected.offsetLeft, width: selected.offsetWidth });
+      }
+    };
+    // A ResizeObserver calls back once when it starts observing, and again
+    // whenever the group changes size (a font finishing loading, a rotated
+    // phone), so the highlight never drifts off its button.
+    const observer = new ResizeObserver(measure);
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [filter]);
+
   const visible = segments.filter((segment) => {
     if (filter === "all") return true;
     if (filter === "content") return segment.type === "content";
@@ -42,24 +68,47 @@ export function SegmentList({ segments }: { segments: Segment[] }) {
 
   return (
     <div className="mt-3">
-      <div className="flex gap-2">
-        {filters.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => setFilter(option.value)}
-            className={`rounded-full border px-3 py-1 text-sm ${
-              filter === option.value
-                ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                : "border-zinc-300 text-zinc-600 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
+      <div
+        ref={groupRef}
+        role="group"
+        aria-label="Filter the transcript"
+        className="relative inline-flex max-w-full overflow-x-auto rounded-full border border-zinc-200 p-1 dark:border-zinc-800"
+      >
+        {highlight && (
+          <span
+            aria-hidden
+            className="absolute inset-y-1 left-0 rounded-full bg-zinc-900 ease-spring motion-safe:transition-[transform,width] motion-safe:duration-300 dark:bg-zinc-100"
+            style={{
+              width: highlight.width,
+              transform: `translateX(${highlight.left}px)`,
+            }}
+          />
+        )}
+        {filters.map((option) => {
+          const selected = filter === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setFilter(option.value)}
+              className={`relative shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-sm transition-colors ${
+                selected
+                  ? // Before the first measurement there is no highlight yet,
+                    // so the selected button paints its own background.
+                    `text-white dark:text-zinc-900 ${highlight ? "" : "bg-zinc-900 dark:bg-zinc-100"}`
+                  : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
       </div>
 
-      <ul className="mt-4 space-y-4">
+      {/* key={filter} remounts the list on each change, which replays the
+          fade-in. */}
+      <ul key={filter} className="mt-4 space-y-4 motion-safe:animate-rise">
         {visible.map((segment) => (
           <li key={segment.start} className="flex gap-3">
             <span className="w-14 shrink-0 pt-0.5 font-mono text-sm text-zinc-500">

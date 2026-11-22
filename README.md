@@ -63,7 +63,7 @@ The app uses **Cache Components** and **Partial Prefetching**, both on by defaul
 
 - **The episode page is a static shell plus streamed content.** The page component never reads the URL. The back link and loading skeleton form a shell shared by every episode, so links load instantly. The episode itself loads inside a `<Suspense>` boundary.
 - **Episode data is cached and tagged.** `getEpisode()` uses `'use cache'` and tags each result `episode-<id>`. When the pipeline finishes an episode, it will refresh just that page with `revalidateTag()` instead of redeploying the site.
-- **Only one component runs in the browser.** The transcript filter needs state, so it's the only Client Component. Everything else renders on the server and sends no JavaScript.
+- **Only two small components run in the browser.** The transcript filter and the correct/wrong buttons on each sponsor read need state, so they are Client Components. Everything else renders on the server and sends no JavaScript, including the loading spinner and the floating section bar, which are plain CSS and anchor links.
 - **Each episode has its own title and description** through `generateMetadata`, so search results show the episode, not the site name.
 
 What the build produces:
@@ -119,7 +119,11 @@ src/
     page.tsx                         episode list
     episodes/[id]/page.tsx           static shell, Suspense boundary, static params, metadata
     episodes/[id]/episode-details.tsx   summary, chapters, sponsor report (Server Component)
-    episodes/[id]/segment-list.tsx      transcript filter (the only Client Component)
+    episodes/[id]/segment-list.tsx      transcript filter with a sliding highlight (Client Component)
+    episodes/[id]/feedback-buttons.tsx  correct/wrong buttons on each sponsor read (Client Component)
+  components/
+    spinner.tsx                      loading indicator (CSS only)
+    floating-nav.tsx                 floating bar that jumps between sections (CSS only)
   lib/
     episodes.ts                      data access ('use cache' + cacheTag) and types
     format.ts                        time and date formatting
