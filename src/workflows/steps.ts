@@ -1,0 +1,242 @@
+// Steps for the episode-processing workflow.
+//
+// A step is a normal Node.js function marked with "use step". The Workflow SDK
+// saves each step's return value, so if a later step fails, the workflow
+// resumes from the saved result and does not pay for transcription twice.
+// Steps are retried up to 3 times by default; FatalError skips the retries.
+
+import { createHash } from "node:crypto";
+import { generateText, Output, transcribe } from "ai";
+import { XMLParser } from "fast-xml-parser";
+import { revalidateTag } from "next/cache";
+import { FatalError } from "workflow";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import type { Episode } from "@/lib/episodes";
+
+// Model IDs are plain strings because the AI SDK sends them through Vercel
+// AI Gateway by default. Swapping a model is a one-line change here, with no
+// new SDK and no new API key. On Vercel the gateway is authenticated with the
+// deployment's OIDC token, so there is no key stored in the project.
+const TRANSCRIPTION_MODEL = "elevenlabs/scribe-v2";
+const ANALYSIS_MODEL = "openai/gpt-5-mini";
+
+export type FeedEpisode = {
+  id: string;
+  show: string;
+  title: string;
+  publishedAt: string; // ISO date
+  audioUrl: string;
+};
+
+export type TranscriptLine = {
+  start: number; // seconds
+  end: number;
+  text: string;
+};
+
+// Step 1: read the show's RSS feed and pick one episode.
+// The feed is the public interface of the customer's existing podcast host,
+// so nothing has to change on their side for this to work.
+export async function readFeed(
+  feedUrl: string,
+  episodeIndex: number,
+): Promise<FeedEpisode> {
+  "use step";
+
+  if (!feedUrl.startsWith("https://")) {
+    throw new FatalError("Feed URL must start with https://");
+  }
+
+  const response = await fetch(feedUrl);
+  if (!response.ok) {
+    // A plain Error is retried, which is right for a feed that is briefly down.
+    throw new Error(`Feed request failed with status ${response.status}`);
+  }
+
+  const parser = new XMLParser({ ignoreAttributes: false });
+  const channel = parser.parse(await response.text())?.rss?.channel;
+  // A feed with one episode parses to an object, not an array.
+  const items = [channel?.item ?? []].flat();
+  const item = items[episodeIndex];
+  const audioUrl = item?.enclosure?.["@_url"];
+
+  if (!item || typeof audioUrl !== "string") {
+    throw new FatalError(`No episode with audio at position ${episodeIndex}`);
+  }
+
+  // The feed's guid never changes for an episode, so an id derived from it
+  // means processing the same episode twice updates one row instead of
+  // creating a duplicate.
+  const guid = String(item.guid?.["#text"] ?? item.guid ?? audioUrl);
+  const id = createHash("sha256").update(guid).digest("hex").slice(0, 12);
+
+  return {
+    id,
+    show: String(channel.title),
+    title: String(item.title),
+    publishedAt: new Date(item.pubDate).toISOString().slice(0, 10),
+    audioUrl,
+  };
+}
+
+// Step 2: turn the audio into text with timestamps.
+// This is the slow, paid step, which is why it is its own step: once it has
+// succeeded, its result is saved and never recomputed for this run.
+export async function transcribeAudio(audioUrl: string): Promise<{
+  durationSec: number;
+  lines: TranscriptLine[];
+}> {
+  "use step";
+
+  const result = await transcribe({
+    model: TRANSCRIPTION_MODEL,
+    audio: new URL(audioUrl),
+  });
+
+  // Chapters and sponsor reads are time ranges, so a transcript without
+  // timestamps is useless here. Fail loudly instead of guessing times.
+  if (result.segments.length === 0) {
+    throw new FatalError(
+      `${TRANSCRIPTION_MODEL} returned no timestamped segments`,
+    );
+  }
+
+  const lines = groupIntoSentences(
+    result.segments.map((segment) => ({
+      start: segment.startSecond,
+      end: segment.endSecond,
+      text: segment.text,
+    })),
+  );
+
+  return {
+    durationSec: Math.round(result.durationInSeconds ?? lines.at(-1)!.end),
+    lines,
+  };
+}
+
+// Some models return one segment per word. Sentences are easier for the
+// language model to read and make the prompt much shorter, so words are
+// joined until a sentence ends (or 30 seconds pass without punctuation).
+function groupIntoSentences(pieces: TranscriptLine[]): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  let current: TranscriptLine | null = null;
+
+  for (const piece of pieces) {
+    if (!current) {
+      if (piece.text.trim() === "") continue; // skip leading whitespace
+      current = { ...piece };
+    } else {
+      current.text += piece.text;
+      current.end = piece.end;
+    }
+
+    const sentenceEnded = /[.?!]["')\]]?\s*$/.test(current.text);
+    if (sentenceEnded || current.end - current.start > 30) {
+      lines.push(tidy(current));
+      current = null;
+    }
+  }
+  if (current) lines.push(tidy(current));
+  return lines;
+}
+
+function tidy(line: TranscriptLine): TranscriptLine {
+  return {
+    start: Math.round(line.start),
+    end: Math.round(line.end),
+    text: line.text.replace(/\s+/g, " ").trim(),
+  };
+}
+
+// The shape the language model must return. The AI SDK validates the reply
+// against this schema and throws if it does not match.
+const analysisSchema = z.object({
+  summary: z.string().describe("Two or three sentences on what is discussed"),
+  segments: z.array(
+    z.object({
+      start: z.number().describe("Start time in seconds, from the transcript"),
+      end: z.number().describe("End time in seconds, from the transcript"),
+      type: z.enum(["content", "sponsor", "cross_promo", "self_promo"]),
+      label: z
+        .string()
+        .describe("Chapter title for content; sponsor or show name otherwise"),
+      confidence: z
+        .number()
+        .min(0)
+        .max(1)
+        .describe("How sure you are about the type, from 0 to 1"),
+    }),
+  ),
+});
+
+export type Analysis = z.infer<typeof analysisSchema>;
+
+// Step 3: split the transcript into chapters and promotional segments.
+export async function analyzeTranscript(
+  episode: FeedEpisode,
+  lines: TranscriptLine[],
+): Promise<Analysis> {
+  "use step";
+
+  // Each line is prefixed with its start time so the model can copy real
+  // timestamps instead of estimating them.
+  const transcript = lines
+    .map((line) => `[${line.start}] ${line.text}`)
+    .join("\n");
+
+  const { output } = await generateText({
+    model: ANALYSIS_MODEL,
+    output: Output.object({ schema: analysisSchema }),
+    system: [
+      "You segment podcast transcripts for the publisher's ad sales team.",
+      "Cover the whole episode with segments that do not overlap.",
+      "Types: sponsor = a paid ad for another company; cross_promo = promoting",
+      "a different podcast; self_promo = the show promoting itself (newsletter,",
+      "merch, reviews, live events); content = everything else, split into",
+      "chapters by topic.",
+      "Use only timestamps that appear in the transcript.",
+    ].join(" "),
+    prompt: `Show: ${episode.show}\nEpisode: ${episode.title}\n\n${transcript}`,
+  });
+
+  return output;
+}
+
+// Step 4: save the result and refresh the cached pages.
+export async function saveEpisode(episode: Episode): Promise<void> {
+  "use step";
+
+  // ON CONFLICT makes this step safe to retry: a second attempt overwrites
+  // the same row with the same data.
+  await db.query(
+    `INSERT INTO episodes
+       (id, show, title, published_at, duration_sec, summary, segments)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (id) DO UPDATE SET
+       show = EXCLUDED.show,
+       title = EXCLUDED.title,
+       published_at = EXCLUDED.published_at,
+       duration_sec = EXCLUDED.duration_sec,
+       summary = EXCLUDED.summary,
+       segments = EXCLUDED.segments,
+       updated_at = now()`,
+    [
+      episode.id,
+      episode.show,
+      episode.title,
+      episode.publishedAt,
+      episode.durationSec,
+      episode.summary,
+      JSON.stringify(episode.segments),
+    ],
+  );
+
+  // Pages are cached, so tell Next.js which cached data is now out of date:
+  // the episode list and this one episode. No redeploy is needed.
+  // expire: 0 means the next visitor waits for fresh data instead of seeing
+  // the old list once more.
+  revalidateTag("episodes", { expire: 0 });
+  revalidateTag(`episode-${episode.id}`, { expire: 0 });
+}

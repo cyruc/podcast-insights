@@ -11,6 +11,9 @@ export default async function Home() {
       <p className="mt-2 text-zinc-600 dark:text-zinc-400">
         Transcripts, chapters, and sponsor reports, generated for every episode.
       </p>
+      <Link href="/proposal" className="mt-4 inline-block text-sm text-zinc-500 hover:underline">
+        Read the proposal →
+      </Link>
 
       <ul className="mt-10 divide-y divide-zinc-200 dark:divide-zinc-800">
         {episodes.map((episode) => (

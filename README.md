@@ -1,130 +1,98 @@
 # Podcast Insights
 
-Turns podcast episodes into fast, searchable web pages: a summary, chapters, a filterable transcript, and a **sponsor report** that shows where every ad read ran and for how long.
+Sponsor reports for podcast episodes. Each episode gets a page with a summary, chapters, a transcript you can filter, and every sponsor read with its start time and length.
 
-**Live:** https://podcast-insights-six.vercel.app · built with Next.js 16 on Vercel
+It's built for a podcast network that keeps its audio and show catalog in AWS. Vercel runs the processing and the site. The data stays where it is.
+
+- Demo: https://podcast-insights-six.vercel.app
+- Proposal: https://podcast-insights-six.vercel.app/proposal
 
 <img src="docs/episode-page.png" alt="Episode page with summary, chapters, sponsor report, and transcript" width="600">
 
-*The episode page, showing sample data.*
+## Why
 
-## Who it's for
+When a sponsor asks "did my read run, and where?", someone at the network listens back to the episode to find out. Chapter markers are written by hand too. This does both automatically, a couple of minutes after an episode publishes.
 
-A podcast network has three recurring problems:
-
-| Problem today | What this does |
-|---|---|
-| Audio isn't searchable, so episodes get almost no search traffic | Each episode gets its own fast page with a summary, transcript, and page metadata |
-| Producers write chapter markers by hand | Chapters come from the detected segment boundaries |
-| A sponsor asks "Did my read run, and where?" and someone listens back | The sponsor report lists every read with its position (pre-roll, mid-roll, or post-roll), start time, length, and the classifier's confidence |
-
-The app works with transcripts and timestamps. It never re-hosts or edits the audio. Demo episodes will be recordings I make myself, so the test data has known correct answers.
-
-## Status
-
-This is being built in steps. Done so far:
-
-- [x] Episode list and episode pages (chapters, sponsor report, filterable transcript), using sample data
-- [x] Static page shell with streamed episode content, and per-episode cache tags
-- [x] Deployed on Vercel from GitHub, with a preview URL for every branch
-- [x] Lint runs on Vercel CI (beta) for every push, through a Turborepo task tagged `ci`
-
-Next:
-
-- [ ] Store episodes in Postgres (Neon) and audio in Vercel Blob
-- [ ] Transcribe through AI Gateway
-- [ ] Classify segments with structured output, and compare models on accuracy and cost against a hand-labeled test episode
-- [ ] Run processing as a durable Vercel Workflow, triggered by a Cron job that checks RSS feeds
-- [ ] Refresh only the affected page when an episode finishes processing, and serve chapters as Podcasting 2.0 `chapters.json`
-- [ ] Token check in `proxy.ts`, Firewall rate limiting, and Speed Insights
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-  subgraph pipeline["Processing pipeline (planned)"]
-    cron["Vercel Cron<br/>checks RSS feeds"] --> wf["Vercel Workflow<br/>one durable run per episode"]
-    wf --> blob[("Vercel Blob<br/>original audio")]
-    wf --> stt["AI Gateway<br/>speech-to-text"]
-    wf --> llm["AI Gateway<br/>segment classification"]
-    wf --> db[("Postgres<br/>episodes and segments")]
-    wf --> tag["revalidateTag<br/>for that episode"]
+  subgraph aws["Stays in AWS"]
+    audio[("Audio")]
+    db[("Postgres")]
   end
-  subgraph site["Episode site (built)"]
-    cdn["Vercel CDN"] --> app["Next.js 16<br/>static shell + streamed content"]
+  subgraph vercel["Runs on Vercel"]
+    wf["Workflow"]
+    gw["AI Gateway"]
+    app["Next.js site"]
   end
+  audio --> wf
+  wf --> gw
+  wf --> db
   db --> app
-  tag -. refreshes .-> cdn
+  wf -. refreshes pages .-> app
 ```
 
-## How the pages render
+Each episode is one workflow run with four steps:
 
-The app uses **Cache Components** and **Partial Prefetching**, both on by default in Next.js 16.4.
+1. Read the show's RSS feed and pick the episode.
+2. Transcribe the audio with ElevenLabs Scribe v2, which returns a timestamp for every word.
+3. Have GPT-5 mini write a summary and mark each stretch as content, sponsor read, cross-promotion, or self-promotion.
+4. Save the result to Postgres and refresh the cached pages for that episode.
 
-- **The episode page is a static shell plus streamed content.** The page component never reads the URL. The back link and loading skeleton form a shell shared by every episode, so links load instantly. The episode itself loads inside a `<Suspense>` boundary.
-- **Episode data is cached and tagged.** `getEpisode()` uses `'use cache'` and tags each result `episode-<id>`. When the pipeline finishes an episode, it will refresh just that page with `revalidateTag()` instead of redeploying the site.
-- **Only two small components run in the browser.** The transcript filter and the correct/wrong buttons on each sponsor read need state, so they are Client Components. Everything else renders on the server and sends no JavaScript, including the loading spinner and the floating section bar, which are plain CSS and anchor links.
-- **Each episode has its own title and description** through `generateMetadata`, so search results show the episode, not the site name.
+A 33-minute episode takes about 80 seconds.
 
-What the build produces:
+The code is in [`src/workflows`](src/workflows). `process-episode.ts` sets the order and `steps.ts` does the work.
 
-```
-○ /                    15m   1y    static
-◐ /episodes/[id]                   partial prerender: shell for episodes added later
-○ /episodes/ep-001     15m   1y    fully prerendered at build time
-```
+## What stays in AWS
 
-Observed on the production deployment:
+The audio and the catalog database. They are the network's systems of record and other tools already read from them, so moving them would add risk and no benefit.
 
-- The first request for an episode returns `x-vercel-cache: PRERENDER` (the copy built at deploy time). The next returns `HIT` from the CDN, served from the Portland edge location (`pdx1`).
-- Browsers get `cache-control: public, max-age=0, must-revalidate`. The CDN caches the page, and browsers always check back, so a refreshed episode never sits stale in someone's browser.
+The demo database is Postgres in AWS us-east-1, reached with the standard `pg` driver over TLS. Pointing the app at RDS means changing `DATABASE_URL` and nothing else.
 
-## Decisions and tradeoffs
+## What runs on Vercel
 
-**Instant shell, at the cost of a soft 404.** Because the shell is sent before the app knows whether an episode exists, an unknown URL such as `/episodes/nope` shows the 404 page with a `noindex` tag but returns HTTP 200. The alternative is to prerender only known episodes and reject everything else. That would also hide newly processed episodes until the next deploy, which defeats the point of the pipeline.
+**Workflows** runs the pipeline. Each step's result is saved, so when the analysis step fails it is retried on its own and the transcription isn't paid for twice.
 
-**Refresh on demand, not only on a timer.** The pipeline knows exactly when an episode changes, so it will clear that one tag. The default 15-minute cache lifetime stays as a safety net.
+**AI Gateway**, called through the AI SDK, handles both model calls. There are no provider keys in the project, because a deployment signs in with its own short-lived token. Changing a model means editing one string in `steps.ts`.
 
-**Lessons from running a similar pipeline at home.** I've run an open-source tool on my home server that transcribes podcasts and detects ad segments. Several design choices here come from problems I hit with it:
+**Next.js Cache Components** serves the pages. Episode data is cached and tagged, and the pipeline's last step clears the tag, so a new report shows up without a redeploy.
 
-| What went wrong there | Design choice for this app |
-|---|---|
-| Re-downloading an episode returned different ads, so cut points calculated on the old transcript landed in the wrong place | Keep the original audio in Blob, so reprocessing is repeatable |
-| A stale ETag made podcast apps receive "304 Not Modified" and miss reprocessed episodes | Derive cache validators from the actual content |
-| Requests without a token pushed a shared rate limiter into backoff, so valid clients got 429 errors | Check the token first, then rate-limit per token |
-| Switching LLM providers broke on provider-specific parameters, and smaller models missed ad boundaries | Route models through AI Gateway, and score each model against labeled test episodes before switching |
-| The model setting lived in two places and drifted apart | Keep one source of truth for runtime configuration |
+## Design decisions
 
-## Run it locally
+- The model returns time ranges and labels, never quotes. The text on the page is copied from the transcript by timestamp, so it can't contain words nobody said.
+- The model's answer is checked against a schema before anything is saved.
+- Saving overwrites the episode's row, which makes retries and reprocessing safe.
+- The episode page sends a shared static shell first and streams the episode in. The cost is that an unknown episode URL shows the 404 page with a 200 status. Prerendering only known episodes would fix that, but new episodes wouldn't appear until the next deploy.
+- Runs start from an authenticated `POST /api/process`. Polling feeds on a schedule would be the next step.
 
-Requires Node.js 20 or later.
+## Limitations
+
+- Accuracy hasn't been scored against hand-labeled episodes yet.
+- The demo downloads audio from the public feed. Ads inserted at download time can differ between downloads, so production should read the master file from S3.
+- The database connection uses a stored password. Production should use short-lived AWS credentials through OIDC.
+- Each step uses one model with no fallback. If the provider is down, the step retries three times and then fails.
+- The longest episode tested is 33 minutes.
+
+## Running it
+
+You need Node.js 20 or later, the Vercel CLI, and a Postgres database.
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+vercel link
+vercel env pull                                    # writes .env.local
+node --env-file=.env.local scripts/setup-db.mjs    # creates the table and two sample episodes
+npm run dev
 ```
 
-Later steps call Vercel services. To use them locally, link the project and pull its environment variables:
+To process an episode, post a feed URL to a deployment. Index 0 is the first episode in the feed.
 
 ```bash
-vercel link
-vercel env pull    # writes .env.local, including a short-lived VERCEL_OIDC_TOKEN
+curl -X POST https://<deployment>/api/process \
+  -H "Authorization: Bearer $PIPELINE_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"feedUrl": "https://example.com/feed.xml", "episodeIndex": 0}'
 ```
 
-## Project layout
-
-```
-src/
-  app/
-    page.tsx                         episode list
-    episodes/[id]/page.tsx           static shell, Suspense boundary, static params, metadata
-    episodes/[id]/episode-details.tsx   summary, chapters, sponsor report (Server Component)
-    episodes/[id]/segment-list.tsx      transcript filter with a sliding highlight (Client Component)
-    episodes/[id]/feedback-buttons.tsx  correct/wrong buttons on each sponsor read (Client Component)
-  components/
-    spinner.tsx                      loading indicator (CSS only)
-    floating-nav.tsx                 floating bar that jumps between sections (CSS only)
-  lib/
-    episodes.ts                      data access ('use cache' + cacheTag) and types
-    format.ts                        time and date formatting
-```
+Two environment variables are required: `DATABASE_URL` and `PIPELINE_SECRET`.

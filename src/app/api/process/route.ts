@@ -1,0 +1,28 @@
+// POST /api/process starts a processing run for one episode of a feed.
+//
+// Each run costs money (transcription and a model call), so the route needs
+// a shared secret. In the customer's setup this call would come from their
+// publishing system when a new episode goes live.
+
+import { start } from "workflow/api";
+import { processEpisode } from "@/workflows/process-episode";
+
+export async function POST(request: Request) {
+  const secret = process.env.PIPELINE_SECRET;
+  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { feedUrl, episodeIndex = 0 } = await request.json();
+  if (typeof feedUrl !== "string" || typeof episodeIndex !== "number") {
+    return Response.json(
+      { error: "Send { feedUrl: string, episodeIndex?: number }" },
+      { status: 400 },
+    );
+  }
+
+  // start() returns as soon as the run is queued; the work continues in the
+  // background and survives this request ending.
+  const run = await start(processEpisode, [feedUrl, episodeIndex]);
+  return Response.json({ runId: run.runId }, { status: 202 });
+}
