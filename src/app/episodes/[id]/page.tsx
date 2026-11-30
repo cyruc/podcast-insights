@@ -28,9 +28,14 @@ export default function EpisodePage({ params }: PageProps<"/episodes/[id]">) {
   return (
     // pb-28 leaves room at the bottom so the floating bar never covers text.
     <main className="mx-auto w-full max-w-3xl px-6 pt-16 pb-28 font-sans">
-      <Link href="/" className="text-sm text-zinc-500 hover:underline">
-        ← All episodes
-      </Link>
+      <div className="flex justify-between text-sm text-zinc-500">
+        <Link href="/" className="hover:underline">
+          ← All episodes
+        </Link>
+        <Link href="/proposal" className="hover:underline">
+          Proposal
+        </Link>
+      </div>
       <Suspense fallback={<EpisodeSkeleton />}>
         <EpisodeDetails params={params} />
       </Suspense>
