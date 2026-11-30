@@ -35,8 +35,8 @@ flowchart LR
 
 Each episode is one workflow run with four steps:
 
-1. Read the show's RSS feed and pick the episode.
-2. Transcribe the audio with ElevenLabs Scribe v2, which returns a timestamp for every word.
+1. Read the show's RSS feed for the episode's title and date.
+2. Get the master audio file from S3 and transcribe it with ElevenLabs Scribe v2, which returns a timestamp for every word.
 3. Have GPT-5 mini write a summary and mark each stretch as content, sponsor read, cross-promotion, or self-promotion.
 4. Save the result to Postgres and refresh the cached pages for that episode.
 
@@ -47,6 +47,8 @@ The code is in [`src/workflows`](src/workflows). `process-episode.ts` sets the o
 ## What stays in AWS
 
 The audio and the catalog database. They are the network's systems of record and other tools already read from them, so moving them would add risk and no benefit.
+
+The audio sits in a private S3 bucket, and there is no AWS key in this project. Vercel gives each deployment a short-lived OIDC token. AWS trades that token for temporary credentials under a role that can only read the one bucket. The transcription provider gets a link to a single file that expires after 15 minutes. See [`src/lib/s3.ts`](src/lib/s3.ts).
 
 The demo database is Postgres in AWS us-east-1, reached with the standard `pg` driver over TLS. Pointing the app at RDS means changing `DATABASE_URL` and nothing else.
 
@@ -69,14 +71,14 @@ The demo database is Postgres in AWS us-east-1, reached with the standard `pg` d
 ## Limitations
 
 - Accuracy hasn't been scored against hand-labeled episodes yet.
-- The demo downloads audio from the public feed. Ads inserted at download time can differ between downloads, so production should read the master file from S3.
-- The database connection uses a stored password. Production should use short-lived AWS credentials through OIDC.
+- The database connection still uses a stored password. With RDS it would use the same short-lived credentials as S3.
+- The bucket is in us-west-2 and the database is in us-east-1. A customer with a data residency rule would want both in one region.
 - Each step uses one model with no fallback. If the provider is down, the step retries three times and then fails.
 - The longest episode tested is 33 minutes.
 
 ## Running it
 
-You need Node.js 20 or later, the Vercel CLI, and a Postgres database.
+You need Node.js 20 or later, the Vercel CLI, a Postgres database, and an S3 bucket with an IAM role that trusts your Vercel team's OIDC issuer.
 
 ```bash
 npm install
@@ -86,13 +88,13 @@ node --env-file=.env.local scripts/setup-db.mjs    # creates the table and two s
 npm run dev
 ```
 
-To process an episode, post a feed URL to a deployment. Index 0 is the first episode in the feed.
+To process an episode, post a feed URL to a deployment. `episode` is a position in the feed (0 is the newest) or an episode id. The audio must already be in the bucket at `show/date-title.mp3`, for example `today-explained/2026-11-25-inheritance-now.mp3`.
 
 ```bash
 curl -X POST https://<deployment>/api/process \
   -H "Authorization: Bearer $PIPELINE_SECRET" \
   -H "Content-Type: application/json" \
-  -d '{"feedUrl": "https://example.com/feed.xml", "episodeIndex": 0}'
+  -d '{"feedUrl": "https://example.com/feed.xml", "episode": 0}'
 ```
 
-Two environment variables are required: `DATABASE_URL` and `PIPELINE_SECRET`.
+Environment variables: `DATABASE_URL`, `PIPELINE_SECRET`, and for S3 `AWS_ROLE_ARN`, `AWS_REGION` and `AWS_S3_BUCKET`.
