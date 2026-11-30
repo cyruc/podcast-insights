@@ -13,16 +13,20 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { feedUrl, episodeIndex = 0 } = await request.json();
-  if (typeof feedUrl !== "string" || typeof episodeIndex !== "number") {
+  // `episode` is a position in the feed (0 is the newest) or an episode id.
+  const { feedUrl, episode = 0 } = await request.json();
+  if (
+    typeof feedUrl !== "string" ||
+    (typeof episode !== "number" && typeof episode !== "string")
+  ) {
     return Response.json(
-      { error: "Send { feedUrl: string, episodeIndex?: number }" },
+      { error: "Send { feedUrl: string, episode?: number | string }" },
       { status: 400 },
     );
   }
 
   // start() returns as soon as the run is queued; the work continues in the
   // background and survives this request ending.
-  const run = await start(processEpisode, [feedUrl, episodeIndex]);
+  const run = await start(processEpisode, [feedUrl, episode]);
   return Response.json({ runId: run.runId }, { status: 202 });
 }

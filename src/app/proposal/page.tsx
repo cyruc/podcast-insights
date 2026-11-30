@@ -108,8 +108,8 @@ const risks = [
     text: "The pipeline runs end to end, but its results have not been scored against hand-labeled episodes. That scoring is the first job of the pilot.",
   },
   {
-    title: "Ads inserted at download time vary.",
-    text: "Two listeners can hear different ads in the same episode. The report describes the copy that was processed, so it should run on the master file in S3.",
+    title: "The report covers the master file only.",
+    text: "Ads inserted at download time differ between listeners and are not in the master. Reporting on those needs the ad server's delivery logs.",
   },
   {
     title: "Long episodes are untested.",
@@ -120,8 +120,8 @@ const risks = [
     text: "If a model provider has an outage, the step retries and then fails. A fallback model is the next change to make.",
   },
   {
-    title: "The demo uses a database password.",
-    text: "Production should use short-lived AWS credentials issued through OIDC, and a private network path to the database.",
+    title: "The database still uses a password.",
+    text: "S3 access already uses short-lived credentials. With RDS, the database would use the same method, over a private network path.",
   },
 ];
 
@@ -218,10 +218,10 @@ export default function ProposalPage() {
               without adding value.
             </Block>
             <Block heading="How Vercel reaches them">
-              In the demo, a standard Postgres connection to a database in AWS
-              us-east-1. In production, short-lived AWS credentials through
-              OIDC, and private networking with Secure Compute if the database
-              is not public. <Draft />
+              No AWS key is stored in Vercel. Each deployment gets a
+              short-lived identity token, and AWS trades it for temporary
+              credentials that can only read the audio bucket. The database is
+              reached over a standard encrypted Postgres connection.
             </Block>
           </div>
         </Section>
@@ -250,8 +250,8 @@ export default function ProposalPage() {
 
         <Section id="demo" number={4} title="Working demo">
           <Lead>
-            A real episode, processed by the pipeline on Vercel and saved to
-            Postgres in AWS.
+            A real episode, read from S3, processed by the pipeline on Vercel
+            and saved to Postgres in AWS.
           </Lead>
           <div className="mt-10 grid gap-4 sm:grid-cols-2">
             <DemoLink
@@ -267,11 +267,12 @@ export default function ProposalPage() {
           </div>
           <ol className="mt-10 grid gap-6 text-sm sm:grid-cols-4">
             <Step n={1} title="Read the feed">
-              Fetch the show&apos;s RSS feed and pick the episode.
+              Fetch the show&apos;s RSS feed for the episode&apos;s title and
+              date.
             </Step>
             <Step n={2} title="Transcribe">
-              ElevenLabs Scribe v2, through AI Gateway, returns the text with
-              a timestamp for every word.
+              The master file is read from S3. ElevenLabs Scribe v2, through
+              AI Gateway, returns the text with a timestamp for every word.
             </Step>
             <Step n={3} title="Analyze">
               GPT-5 mini, through AI Gateway, picks time ranges and labels

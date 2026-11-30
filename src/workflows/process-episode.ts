@@ -1,5 +1,5 @@
 // The episode-processing workflow:
-// feed -> transcript -> chapters and sponsors -> database.
+// feed -> audio from S3 -> transcript -> chapters and sponsors -> database.
 //
 // "use workflow" makes this function durable. It only decides the order of
 // the steps; the real work happens in steps.ts. If a deployment or a model
@@ -16,12 +16,12 @@ import {
 
 export async function processEpisode(
   feedUrl: string,
-  episodeIndex: number,
+  episodeRef: number | string, // position in the feed, or an episode id
 ): Promise<{ id: string; title: string }> {
   "use workflow";
 
-  const episode = await readFeed(feedUrl, episodeIndex);
-  const { durationSec, lines } = await transcribeAudio(episode.audioUrl);
+  const episode = await readFeed(feedUrl, episodeRef);
+  const { durationSec, lines } = await transcribeAudio(episode.audioKey);
   const analysis = await analyzeTranscript(episode, lines);
 
   // The model only chooses boundaries and labels. The words shown on the page
