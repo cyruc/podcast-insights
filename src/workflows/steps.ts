@@ -13,6 +13,7 @@ import { FatalError } from "workflow";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import type { Episode } from "@/lib/episodes";
+import { audioExists, signedAudioUrl } from "@/lib/s3";
 
 // Model IDs are plain strings because the AI SDK sends them through Vercel
 // AI Gateway by default. Swapping a model is a one-line change here, with no
@@ -26,7 +27,15 @@ export type FeedEpisode = {
   show: string;
   title: string;
   publishedAt: string; // ISO date
-  audioUrl: string;
+  audioKey: string; // where the master audio file lives in the S3 bucket
+};
+
+// The parts of a feed <item> this code reads.
+type FeedItem = {
+  title?: string;
+  pubDate?: string;
+  guid?: string | { "#text"?: string };
+  enclosure?: { "@_url"?: string };
 };
 
 export type TranscriptLine = {
@@ -37,10 +46,15 @@ export type TranscriptLine = {
 
 // Step 1: read the show's RSS feed and pick one episode.
 // The feed is the public interface of the customer's existing podcast host,
-// so nothing has to change on their side for this to work.
+// so nothing has to change on their side for this to work. The feed supplies
+// the episode's details; the audio itself comes from S3 in step 2.
+//
+// `episode` is either a position in the feed (0 is the newest) or an episode
+// id. Positions shift every time a new episode publishes, so an id is the
+// stable way to ask for a specific one.
 export async function readFeed(
   feedUrl: string,
-  episodeIndex: number,
+  episode: number | string,
 ): Promise<FeedEpisode> {
   "use step";
 
@@ -57,41 +71,73 @@ export async function readFeed(
   const parser = new XMLParser({ ignoreAttributes: false });
   const channel = parser.parse(await response.text())?.rss?.channel;
   // A feed with one episode parses to an object, not an array.
-  const items = [channel?.item ?? []].flat();
-  const item = items[episodeIndex];
-  const audioUrl = item?.enclosure?.["@_url"];
-
-  if (!item || typeof audioUrl !== "string") {
-    throw new FatalError(`No episode with audio at position ${episodeIndex}`);
-  }
+  const items: FeedItem[] = [channel?.item ?? []].flat();
 
   // The feed's guid never changes for an episode, so an id derived from it
   // means processing the same episode twice updates one row instead of
   // creating a duplicate.
-  const guid = String(item.guid?.["#text"] ?? item.guid ?? audioUrl);
-  const id = createHash("sha256").update(guid).digest("hex").slice(0, 12);
+  const idOf = (item: FeedItem) => {
+    const guid =
+      typeof item.guid === "object" ? item.guid["#text"] : item.guid;
+    return createHash("sha256")
+      .update(String(guid ?? item.enclosure?.["@_url"]))
+      .digest("hex")
+      .slice(0, 12);
+  };
+
+  const item =
+    typeof episode === "number"
+      ? items[episode]
+      : items.find((candidate) => idOf(candidate) === episode);
+  if (!item) {
+    throw new FatalError(`No episode "${episode}" in this feed`);
+  }
+
+  const show = String(channel.title);
+  const title = String(item.title);
+  const publishedAt = new Date(item.pubDate ?? "").toISOString().slice(0, 10);
 
   return {
-    id,
-    show: String(channel.title),
-    title: String(item.title),
-    publishedAt: new Date(item.pubDate).toISOString().slice(0, 10),
-    audioUrl,
+    id: idOf(item),
+    show,
+    title,
+    publishedAt,
+    // The bucket's naming convention: show/date-title.mp3, for example
+    // today-explained/2026-11-22-the-rise-of-kidults.mp3
+    audioKey: `${slug(show)}/${publishedAt}-${slug(title)}.mp3`,
   };
+}
+
+function slug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 // Step 2: turn the audio into text with timestamps.
 // This is the slow, paid step, which is why it is its own step: once it has
 // succeeded, its result is saved and never recomputed for this run.
-export async function transcribeAudio(audioUrl: string): Promise<{
+//
+// The audio is the master file in the customer's S3 bucket, not the copy the
+// podcast host serves. The host inserts different ads on each download, so
+// only the master gives the same result every time.
+export async function transcribeAudio(audioKey: string): Promise<{
   durationSec: number;
   lines: TranscriptLine[];
 }> {
   "use step";
 
+  if (!(await audioExists(audioKey))) {
+    // Retrying will not make the file appear, so skip the retries.
+    throw new FatalError(`No audio file at ${audioKey} in the S3 bucket`);
+  }
+
+  // The link is created inside this step and never returned, so it is not
+  // saved in the workflow's history.
   const result = await transcribe({
     model: TRANSCRIPTION_MODEL,
-    audio: new URL(audioUrl),
+    audio: new URL(await signedAudioUrl(audioKey)),
   });
 
   // Chapters and sponsor reads are time ranges, so a transcript without
