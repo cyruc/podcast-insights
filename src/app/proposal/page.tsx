@@ -267,38 +267,24 @@ export default function ProposalPage() {
               text="New episodes appear here when the pipeline saves them, with no redeploy."
             />
           </div>
-          <ol className="mt-10 grid gap-6 text-sm sm:grid-cols-5">
+          <ol className="mt-10 grid gap-6 text-sm sm:grid-cols-4">
             <Step n={1} title="Read the feed">
               Fetch the show&apos;s RSS feed for the episode&apos;s title and
               date.
             </Step>
-            <Step n={2} title="Find the audio">
-              Your publishing system puts the master file in S3. In this
-              demo, an episode that is not there yet is copied in from the
-              podcast host.
+            <Step n={2} title="Transcribe">
+              The master file is read from S3. ElevenLabs Scribe v2, through
+              AI Gateway, returns the text with a timestamp for every word.
             </Step>
-            <Step n={3} title="Transcribe">
-              The file is read from S3. ElevenLabs Scribe v2, through AI
-              Gateway, returns the text with a timestamp for every word.
-            </Step>
-            <Step n={4} title="Analyze">
+            <Step n={3} title="Analyze">
               GPT-5 mini, through AI Gateway, picks time ranges and labels
               them as content, sponsor or promotion. The quoted text is
               copied from the transcript, so it cannot invent what was said.
             </Step>
-            <Step n={5} title="Save">
-              Write the report to Postgres and refresh the cached pages. Each
-              step also records its progress, which the home page shows live.
+            <Step n={4} title="Save">
+              Write the report to Postgres and refresh the cached pages.
             </Step>
           </ol>
-          <p className="mt-8 text-sm text-zinc-500">
-            To start a run yourself, paste a show&apos;s feed address into the
-            box on the{" "}
-            <Link href="/" className="underline">
-              home page
-            </Link>
-            . It is limited to 10 runs a day.
-          </p>
         </Section>
 
         <Section id="rollout" number={5} title="Rollout plan">
