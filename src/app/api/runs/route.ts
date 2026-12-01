@@ -5,12 +5,18 @@
 // the whole page dynamic.
 
 import { connection } from "next/server";
-import { getVisibleRuns } from "@/lib/runs";
+import { getVisibleRuns, webRunsLeft } from "@/lib/runs";
 
 export async function GET() {
   // Run on every request; never prerender or cache this response.
   await connection();
-  return Response.json(await getVisibleRuns(), {
-    headers: { "Cache-Control": "no-store" },
-  });
+  const [visible, runsLeft] = await Promise.all([
+    getVisibleRuns(),
+    webRunsLeft(),
+  ]);
+  // runsLeft is how many more runs the form on the home page may start.
+  return Response.json(
+    { ...visible, runsLeft },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

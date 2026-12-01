@@ -4,17 +4,47 @@
 // and would then call the same function a second time.
 
 import { db } from "./db";
-import type { Run, StageId } from "./run-stages";
+import {
+  WEB_RUNS_AT_ONCE,
+  WEB_RUNS_PER_DAY,
+  type Run,
+  type StageId,
+} from "./run-stages";
 
-// Called by the route as soon as a run is queued. The first step can start
-// before this insert lands, so a row that already exists is left alone.
-export async function queueRun(runId: string): Promise<void> {
+// Called as soon as a run is queued. "source" says whether it came from the
+// home page form ("web") or the authenticated API ("api"). The first step can
+// start before this insert lands; then the row exists and only its source is
+// filled in.
+export async function queueRun(
+  runId: string,
+  source: "web" | "api",
+): Promise<void> {
   await db.query(
-    `INSERT INTO runs (run_id, stage_started)
-     VALUES ($1, jsonb_build_object('queue', now()))
-     ON CONFLICT (run_id) DO NOTHING`,
-    [runId],
+    `INSERT INTO runs (run_id, source, stage_started)
+     VALUES ($1, $2, jsonb_build_object('queue', now()))
+     ON CONFLICT (run_id) DO UPDATE SET source = EXCLUDED.source`,
+    [runId, source],
   );
+}
+
+// How many more runs the home page form may start right now. Zero means the
+// day's allowance is used up or enough runs are already in flight. The day
+// is counted in UTC.
+export async function webRunsLeft(): Promise<number> {
+  const { rows } = await db.query<{ today: number; running: number }>(
+    `SELECT count(*) FILTER (
+              WHERE created_at >= date_trunc('day', now())
+            )::int AS today,
+            count(*) FILTER (
+              WHERE status = 'running'
+                AND created_at > now() - interval '30 minutes'
+            )::int AS running
+       FROM runs
+      WHERE source = 'web'`,
+  );
+  const { today, running } = rows[0];
+  if (running >= WEB_RUNS_AT_ONCE) return 0;
+  return Math.max(0, WEB_RUNS_PER_DAY - today);
 }
 
 // Called at the top of each step. In "new || old" the old value wins when

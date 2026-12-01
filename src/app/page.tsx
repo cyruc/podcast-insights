@@ -16,7 +16,7 @@ export default async function Home() {
         Read the proposal →
       </Link>
 
-      {/* Live: shows runs in flight and renders nothing when there are none. */}
+      {/* Live: the box for starting a run, and any runs in flight. */}
       <ProcessingRuns />
 
       <ul className="mt-10 divide-y divide-zinc-200 dark:divide-zinc-800">

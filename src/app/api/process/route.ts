@@ -30,6 +30,6 @@ export async function POST(request: Request) {
   // background and survives this request ending.
   const run = await start(processEpisode, [feedUrl, episode]);
   // Record the run so the home page can show it as queued straight away.
-  await queueRun(run.runId);
+  await queueRun(run.runId, "api");
   return Response.json({ runId: run.runId }, { status: 202 });
 }

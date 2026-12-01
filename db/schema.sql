@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS episodes (
 -- the gap to the next stage's start, so no step has to record its own end.
 CREATE TABLE IF NOT EXISTS runs (
   run_id        text PRIMARY KEY,
+  source        text NOT NULL DEFAULT 'api',     -- api, or web for the home page form
   status        text NOT NULL DEFAULT 'running', -- running, done or failed
   stage         text NOT NULL DEFAULT 'queue',   -- the stage it is in, or failed in
   stage_started jsonb NOT NULL DEFAULT '{}',
@@ -35,3 +36,6 @@ CREATE TABLE IF NOT EXISTS runs (
   created_at    timestamptz NOT NULL DEFAULT now(),
   finished_at   timestamptz
 );
+
+-- Added after the table first shipped, so existing databases get it too.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'api';

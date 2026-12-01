@@ -4,6 +4,7 @@
 export const STAGES = [
   { id: "queue", label: "Queue", doing: "Waiting to start" },
   { id: "feed", label: "Read feed", doing: "Reading the feed" },
+  { id: "copy", label: "Copy to S3", doing: "Copying the audio to S3" },
   { id: "transcribe", label: "Transcribe", doing: "Transcribing the audio" },
   { id: "analyze", label: "Analyze", doing: "Finding chapters and sponsors" },
   { id: "save", label: "Save", doing: "Saving the report" },
@@ -25,3 +26,9 @@ export type Run = {
   error: string | null;
   finishedAt: string | null; // ISO time
 };
+
+// Runs started from the form on the home page are open to anyone, and each
+// one costs money, so they are limited. Runs started through the
+// authenticated API are not counted.
+export const WEB_RUNS_PER_DAY = 10;
+export const WEB_RUNS_AT_ONCE = 2;

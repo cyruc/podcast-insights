@@ -1,16 +1,18 @@
 "use client";
 
-// The "Processing" section of the home page: one card per run in flight,
-// with a progress bar and the time each stage took.
+// The live part of the home page: a box for starting a run from a feed
+// address, and one card per run in flight with a progress bar and the time
+// each stage took.
 //
 // A Client Component, because it asks /api/runs for fresh data every few
 // seconds. The rest of the home page stays cached. When a run finishes, it
 // asks Next.js to re-render the page so the new episode appears in the list.
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { formatDate } from "@/lib/format";
-import { STAGES, type Run } from "@/lib/run-stages";
+import { STAGES, WEB_RUNS_PER_DAY, type Run } from "@/lib/run-stages";
+import { startRun, type StartRunState } from "./actions";
 
 const ACTIVE_POLL_MS = 2000; // while something is running
 const IDLE_POLL_MS = 5000; // while waiting for a run to start
@@ -20,6 +22,8 @@ type Snapshot = {
   // Database clock minus this browser's clock, so timers do not depend on
   // the viewer's clock being right.
   clockOffsetMs: number;
+  // How many more runs the form may start; null until the first check.
+  runsLeft: number | null;
 };
 
 export function ProcessingRuns() {
@@ -27,9 +31,12 @@ export function ProcessingRuns() {
   const [snapshot, setSnapshot] = useState<Snapshot>({
     runs: [],
     clockOffsetMs: 0,
+    runsLeft: null,
   });
   const [nowMs, setNowMs] = useState(0);
   const runningIds = useRef(new Set<string>());
+  // Lets the form ask for an immediate check after it starts a run.
+  const checkNow = useRef<() => void>(() => {});
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +48,8 @@ export function ProcessingRuns() {
       try {
         const response = await fetch("/api/runs", { cache: "no-store" });
         if (!response.ok) throw new Error(`Status ${response.status}`);
-        const data: { now: string; runs: Run[] } = await response.json();
+        const data: { now: string; runs: Run[]; runsLeft: number } =
+          await response.json();
         if (stopped) return;
 
         const running = new Set(
@@ -56,6 +64,7 @@ export function ProcessingRuns() {
         setSnapshot({
           runs: data.runs,
           clockOffsetMs: new Date(data.now).getTime() - Date.now(),
+          runsLeft: data.runsLeft,
         });
         setNowMs(Date.now());
         active = data.runs.some((run) => run.status !== "failed");
@@ -72,6 +81,7 @@ export function ProcessingRuns() {
       if (!document.hidden) poll();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    checkNow.current = poll;
     poll();
 
     return () => {
@@ -89,19 +99,96 @@ export function ProcessingRuns() {
     return () => clearInterval(ticker);
   }, [hasRunning]);
 
-  if (snapshot.runs.length === 0) return null;
+  return (
+    <div className="mt-10">
+      <StartRunForm
+        runsLeft={snapshot.runsLeft}
+        onStarted={() => checkNow.current()}
+      />
+
+      {snapshot.runs.length > 0 && (
+        <section aria-label="Episodes being processed" className="mt-8">
+          <h2 className="text-sm font-medium text-zinc-500">Processing</h2>
+          <ul className="mt-3 space-y-3">
+            {snapshot.runs.map((run) => (
+              <li key={run.runId}>
+                <RunCard
+                  run={run}
+                  serverNowMs={nowMs + snapshot.clockOffsetMs}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+// The box for starting a run. Submitting it calls the startRun Server
+// Action; useActionState gives back the action's answer and whether it is
+// still in flight.
+function StartRunForm({
+  runsLeft,
+  onStarted,
+}: {
+  runsLeft: number | null;
+  onStarted: () => void;
+}) {
+  const [state, submit, pending] = useActionState<StartRunState, FormData>(
+    startRun,
+    {},
+  );
+
+  // A new run id means a run was just queued, so look for it now instead of
+  // waiting for the next scheduled check.
+  useEffect(() => {
+    if (state.startedRunId) onStarted();
+    // onStarted is a new function on every render; only the id matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.startedRunId]);
+
+  const usedUp = runsLeft === 0;
 
   return (
-    <section aria-label="Episodes being processed" className="mt-10">
-      <h2 className="text-sm font-medium text-zinc-500">Processing</h2>
-      <ul className="mt-3 space-y-3">
-        {snapshot.runs.map((run) => (
-          <li key={run.runId}>
-            <RunCard run={run} serverNowMs={nowMs + snapshot.clockOffsetMs} />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <form
+      action={submit}
+      className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
+    >
+      <label htmlFor="feedUrl" className="text-sm font-medium">
+        Process the latest episode of a podcast
+      </label>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <input
+          id="feedUrl"
+          name="feedUrl"
+          type="url"
+          required
+          placeholder="https://example.com/feed.xml"
+          className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-zinc-500 dark:border-zinc-700"
+        />
+        <button
+          type="submit"
+          disabled={pending || usedUp}
+          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+        >
+          {pending ? "Starting…" : "Process"}
+        </button>
+      </div>
+      {state.error && (
+        <p role="alert" className="mt-2 text-sm text-rose-700 dark:text-rose-400">
+          {state.error}
+        </p>
+      )}
+      <p className="mt-2 text-xs text-zinc-500">
+        Paste a show&apos;s RSS feed address. The audio is copied into the S3
+        bucket, standing in for your publishing system, and then processed.
+        {runsLeft !== null &&
+          (usedUp
+            ? " No demo runs are available right now."
+            : ` ${runsLeft} of ${WEB_RUNS_PER_DAY} demo runs left today.`)}
+      </p>
+    </form>
   );
 }
 
@@ -145,7 +232,7 @@ function RunCard({ run, serverNowMs }: { run: Run; serverNowMs: number }) {
         />
       </div>
 
-      <ol className="mt-3 grid grid-cols-5 gap-1 text-center text-xs">
+      <ol className="mt-3 grid grid-cols-6 gap-1 text-center text-xs">
         {STAGES.map((stage, index) => {
           const state =
             done || index < current
