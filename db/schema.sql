@@ -14,3 +14,24 @@ CREATE TABLE IF NOT EXISTS episodes (
   segments     jsonb NOT NULL,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- One row per processing run, so the site can show progress while a run is
+-- in flight. The route creates the row when a run is queued, and each step
+-- of the workflow updates it.
+--
+-- stage_started maps a stage name to the time it began, for example
+-- {"queue": "...", "feed": "...", "transcribe": "..."}. A stage's duration is
+-- the gap to the next stage's start, so no step has to record its own end.
+CREATE TABLE IF NOT EXISTS runs (
+  run_id        text PRIMARY KEY,
+  status        text NOT NULL DEFAULT 'running', -- running, done or failed
+  stage         text NOT NULL DEFAULT 'queue',   -- the stage it is in, or failed in
+  stage_started jsonb NOT NULL DEFAULT '{}',
+  episode_id    text,                            -- known once the feed is read
+  show          text,
+  title         text,
+  published_at  date,
+  error         text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  finished_at   timestamptz
+);

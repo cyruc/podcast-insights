@@ -13,6 +13,7 @@ import { FatalError } from "workflow";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import type { Episode } from "@/lib/episodes";
+import { describeRun, enterStage, failRun, finishRun } from "@/lib/runs";
 import { audioExists, signedAudioUrl } from "@/lib/s3";
 
 // Model IDs are plain strings because the AI SDK sends them through Vercel
@@ -53,10 +54,14 @@ export type TranscriptLine = {
 // id. Positions shift every time a new episode publishes, so an id is the
 // stable way to ask for a specific one.
 export async function readFeed(
+  runId: string,
   feedUrl: string,
   episode: number | string,
 ): Promise<FeedEpisode> {
   "use step";
+  // Every step starts by recording its stage, which is what the progress
+  // bar on the home page reads.
+  await enterStage(runId, "feed");
 
   if (!feedUrl.startsWith("https://")) {
     throw new FatalError("Feed URL must start with https://");
@@ -97,8 +102,12 @@ export async function readFeed(
   const title = String(item.title);
   const publishedAt = new Date(item.pubDate ?? "").toISOString().slice(0, 10);
 
+  const id = idOf(item);
+  // From here the progress card can show the episode's name.
+  await describeRun(runId, { id, show, title, publishedAt });
+
   return {
-    id: idOf(item),
+    id,
     show,
     title,
     publishedAt,
@@ -122,11 +131,15 @@ function slug(text: string): string {
 // The audio is the master file in the customer's S3 bucket, not the copy the
 // podcast host serves. The host inserts different ads on each download, so
 // only the master gives the same result every time.
-export async function transcribeAudio(audioKey: string): Promise<{
+export async function transcribeAudio(
+  runId: string,
+  audioKey: string,
+): Promise<{
   durationSec: number;
   lines: TranscriptLine[];
 }> {
   "use step";
+  await enterStage(runId, "transcribe");
 
   if (!(await audioExists(audioKey))) {
     // Retrying will not make the file appear, so skip the retries.
@@ -221,10 +234,12 @@ export type Analysis = z.infer<typeof analysisSchema>;
 
 // Step 3: split the transcript into chapters and promotional segments.
 export async function analyzeTranscript(
+  runId: string,
   episode: FeedEpisode,
   lines: TranscriptLine[],
 ): Promise<Analysis> {
   "use step";
+  await enterStage(runId, "analyze");
 
   // Each line is prefixed with its start time so the model can copy real
   // timestamps instead of estimating them.
@@ -251,8 +266,12 @@ export async function analyzeTranscript(
 }
 
 // Step 4: save the result and refresh the cached pages.
-export async function saveEpisode(episode: Episode): Promise<void> {
+export async function saveEpisode(
+  runId: string,
+  episode: Episode,
+): Promise<void> {
   "use step";
+  await enterStage(runId, "save");
 
   // ON CONFLICT makes this step safe to retry: a second attempt overwrites
   // the same row with the same data.
@@ -285,4 +304,18 @@ export async function saveEpisode(episode: Episode): Promise<void> {
   // the old list once more.
   revalidateTag("episodes", { expire: 0 });
   revalidateTag(`episode-${episode.id}`, { expire: 0 });
+
+  // Marked done last, so the home page only refreshes its list once the
+  // new episode is there to be read.
+  await finishRun(runId);
+}
+
+// Runs only when the workflow gives up: a step threw a FatalError or used
+// all its retries. It records why, so the progress card can show the reason.
+export async function markRunFailed(
+  runId: string,
+  message: string,
+): Promise<void> {
+  "use step";
+  await failRun(runId, message);
 }

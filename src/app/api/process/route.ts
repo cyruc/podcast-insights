@@ -5,6 +5,7 @@
 // publishing system when a new episode goes live.
 
 import { start } from "workflow/api";
+import { queueRun } from "@/lib/runs";
 import { processEpisode } from "@/workflows/process-episode";
 
 export async function POST(request: Request) {
@@ -28,5 +29,7 @@ export async function POST(request: Request) {
   // start() returns as soon as the run is queued; the work continues in the
   // background and survives this request ending.
   const run = await start(processEpisode, [feedUrl, episode]);
+  // Record the run so the home page can show it as queued straight away.
+  await queueRun(run.runId);
   return Response.json({ runId: run.runId }, { status: 202 });
 }
