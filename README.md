@@ -42,6 +42,8 @@ Each episode is one workflow run with four steps:
 
 A 33-minute episode takes about 80 seconds.
 
+While a run is in flight, the home page shows it with a progress bar and the time each step took. Each step records its stage in a small `runs` table, and the page checks that table every two seconds. A failed run stays on the page with the reason.
+
 The code is in [`src/workflows`](src/workflows). `process-episode.ts` sets the order and `steps.ts` does the work.
 
 ## What stays in AWS
@@ -65,6 +67,7 @@ The demo database is Postgres in AWS us-east-1, reached with the standard `pg` d
 - The model returns time ranges and labels, never quotes. The text on the page is copied from the transcript by timestamp, so it can't contain words nobody said.
 - The model's answer is checked against a schema before anything is saved.
 - Saving overwrites the episode's row, which makes retries and reprocessing safe.
+- Progress is read from a table, not streamed from the workflow. The home page has to find runs it did not start, so it needs a list of them either way, and one mechanism is simpler than two. The cost is a handful of small writes per run in the customer's database and a delay of up to two seconds.
 - The episode page sends a shared static shell first and streams the episode in. The cost is that an unknown episode URL shows the 404 page with a 200 status. Prerendering only known episodes would fix that, but new episodes wouldn't appear until the next deploy.
 - Runs start from an authenticated `POST /api/process`. Polling feeds on a schedule would be the next step.
 
@@ -84,7 +87,7 @@ You need Node.js 20 or later, the Vercel CLI, a Postgres database, and an S3 buc
 npm install
 vercel link
 vercel env pull                                    # writes .env.local
-node --env-file=.env.local scripts/setup-db.mjs    # creates the table and two sample episodes
+node --env-file=.env.local scripts/setup-db.mjs    # creates the tables and two sample episodes
 npm run dev
 ```
 

@@ -281,7 +281,8 @@ export default function ProposalPage() {
               copied from the transcript, so it cannot invent what was said.
             </Step>
             <Step n={4} title="Save">
-              Write the report to Postgres and refresh the cached pages.
+              Write the report to Postgres and refresh the cached pages. Each
+              step also records its progress, which the home page shows live.
             </Step>
           </ol>
           <p className="mt-8 text-sm text-zinc-500">
