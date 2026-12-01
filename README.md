@@ -36,14 +36,14 @@ flowchart LR
 Each episode is one workflow run with five steps:
 
 1. Read the show's RSS feed for the episode's title and date.
-2. Make sure the audio is in the S3 bucket. The network's publishing system puts the master file there, and then this step does nothing. In the demo, an episode that isn't there yet is copied in from the podcast host.
+2. Make sure the audio is in the S3 bucket, copying it in from the podcast host if it isn't there yet.
 3. Transcribe the file from S3 with ElevenLabs Scribe v2, which returns a timestamp for every word.
 4. Have GPT-5 mini write a summary and mark each stretch as content, sponsor read, cross-promotion, or self-promotion.
 5. Save the result to Postgres and refresh the cached pages for that episode.
 
 A 33-minute episode takes about 80 seconds.
 
-The home page has a box for a feed address, which starts a run for that show's newest episode. While a run is in flight, the home page shows it with a progress bar and the time each step took. Each step records its stage in a small `runs` table, and the page checks that table every two seconds. A failed run stays on the page with the reason.
+While a run is in flight, the home page shows it with a progress bar and the time each step took. Each step records its stage in a small `runs` table, and the page checks that table every two seconds. A failed run stays on the page with the reason.
 
 The code is in [`src/workflows`](src/workflows). `process-episode.ts` sets the order and `steps.ts` does the work.
 
@@ -70,9 +70,7 @@ The demo database is Postgres in AWS us-east-1, reached with the standard `pg` d
 - Saving overwrites the episode's row, which makes retries and reprocessing safe.
 - Progress is read from a table, not streamed from the workflow. The home page has to find runs it did not start, so it needs a list of them either way, and one mechanism is simpler than two. The cost is a handful of small writes per run in the customer's database and a delay of up to two seconds.
 - The episode page sends a shared static shell first and streams the episode in. The cost is that an unknown episode URL shows the 404 page with a 200 status. Prerendering only known episodes would fix that, but new episodes wouldn't appear until the next deploy.
-- Runs start from an authenticated `POST /api/process`, or from the box on the home page. The box is open to anyone, so it is limited to 10 runs a day and 2 at once. Polling feeds on a schedule would be the next step.
-- Feed and audio addresses typed into the box are fetched by the server, so each request, and each redirect it follows, is refused unless it goes to a public address.
-- A file copied from the podcast host has the ads that were inserted on that download. A sponsor report built from it describes that copy, not what every listener heard. The master file in the bucket doesn't have this problem.
+- Runs start from the box on the home page or an authenticated `POST /api/process`. Polling feeds on a schedule would be the next step.
 
 ## Limitations
 
