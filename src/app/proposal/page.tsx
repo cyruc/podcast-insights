@@ -33,14 +33,14 @@ const choices = [
     job: "Runs the four processing steps for each episode.",
     why: "Each step saves its result. If analysis fails, only analysis is retried, and the transcription already paid for is kept.",
     tradeoff:
-      "A new programming model for the team to learn, and one more place to look when a run fails.",
+      "A new programming model for your team to learn, and one more place to look when a run fails.",
   },
   {
     name: "AI Gateway with the AI SDK",
     job: "Makes the two model calls: ElevenLabs Scribe v2 for a timestamped transcript, then GPT-5 mini to label each segment.",
     why: "There are no provider keys to store or rotate, and both models are on one bill. Changing a model is a one-line change, with no new vendor contract.",
     tradeoff:
-      "Model calls leave AWS. Customers who need them to stay can keep Bedrock as a provider behind the gateway.",
+      "Model calls leave AWS. If you need them to stay, Bedrock can sit behind the gateway as a provider.",
   },
   {
     name: "Next.js Cache Components",
@@ -54,15 +54,15 @@ const choices = [
 const rollout = [
   {
     step: "Preview",
-    text: "Every change gets its own preview deployment. Producers review real reports there before anything reaches listeners or advertisers.",
+    text: "Every change gets its own preview deployment. Your producers review real reports there before anything reaches listeners or advertisers.",
   },
   {
     step: "Validate",
-    text: "Run the pipeline on a set of episodes a producer has already labeled by hand, and compare the results against those labels.",
+    text: "Run the pipeline on a set of episodes your producers have already labeled by hand, and compare the results against those labels.",
   },
   {
     step: "Canary",
-    text: "Turn it on for one show. Ad sales keeps the manual process running alongside for two weeks.",
+    text: "Turn it on for one show. Your ad sales team keeps the manual process running alongside for two weeks.",
   },
   {
     step: "Cutover",
@@ -162,36 +162,37 @@ export default function ProposalPage() {
 
         <Section id="problem" number={1} title="The problem">
           <Lead>
-            Advertisers ask where their ad ran and what was said. Today the
-            only way to answer is for a producer to listen to the episode.
+            Your advertisers ask where their ad ran and what was said. Today
+            the only way you can answer is to have a producer listen to the
+            episode.
           </Lead>
           <div className="mt-10 grid gap-8 sm:grid-cols-2">
-            <Block heading="The customer">
-              <Draft /> A podcast network with about 40 shows and 120 new
-              episodes a week. Audio masters live in Amazon S3. The show
-              catalog lives in Postgres on Amazon RDS.
+            <Block heading="Where you are today">
+              <Draft /> You run about 40 shows and publish 120 new episodes a
+              week. Your audio masters live in Amazon S3. Your show catalog
+              lives in Postgres on Amazon RDS.
             </Block>
-            <Block heading="What it costs them">
+            <Block heading="What it costs you">
               <Draft /> About 30 minutes of producer time per episode, or 60
-              hours a week. Reports reach advertisers days late, and renewals
-              are negotiated without proof of delivery.
+              hours a week. Reports reach your advertisers days late, and you
+              negotiate renewals without proof of delivery.
             </Block>
-            <Block heading="What they asked for">
+            <Block heading="What you asked for">
               Find every sponsor read, promotion and chapter in every episode
-              automatically, and show it on a page ad sales can send to an
-              advertiser.
+              automatically, and show it on a page your ad sales team can
+              send to an advertiser.
             </Block>
             <Block heading="The constraint">
-              The audio and the catalog do not move. Other systems depend on
-              them, and the AWS commitment is already signed.
+              Your audio and your catalog do not move. Other systems depend
+              on them, and your AWS commitment is already signed.
             </Block>
           </div>
         </Section>
 
         <Section id="architecture" number={2} title="Current and target architecture">
           <Lead>
-            Vercel is added beside the existing platform. Nothing in AWS is
-            replaced.
+            Vercel is added beside your existing platform. Nothing you run
+            in AWS is replaced.
           </Lead>
           <div className="mt-10 grid gap-4 sm:grid-cols-2">
             <Lane title="Today" note="Everything in AWS, with a person in the middle">
@@ -208,16 +209,16 @@ export default function ProposalPage() {
               />
               <Node name="AI Gateway" detail="Transcription and analysis models" accent />
               <Node name="Postgres on AWS" detail="Catalog, plus the new reports" stays />
-              <Node name="Next.js on Vercel" detail="Episode pages for ad sales" accent />
+              <Node name="Next.js on Vercel" detail="Episode pages for your ad sales team" accent />
             </Lane>
           </div>
           <div className="mt-10 grid gap-8 sm:grid-cols-2">
             <Block heading="What stays in AWS, and why">
-              Audio in S3 and the catalog in Postgres. They are the systems of
-              record, other teams read from them, and moving them adds risk
-              without adding value.
+              Your audio in S3 and your catalog in Postgres. They are your
+              systems of record, your other teams read from them, and moving
+              them adds risk without adding value.
             </Block>
-            <Block heading="How Vercel reaches them">
+            <Block heading="How Vercel reaches your data">
               No AWS key is stored in Vercel. Each deployment gets a
               short-lived identity token, and AWS trades it for temporary
               credentials that can only read the audio bucket. The database is
@@ -284,8 +285,7 @@ export default function ProposalPage() {
             </Step>
           </ol>
           <p className="mt-8 text-sm text-zinc-500">
-            <Draft /> A way for reviewers to start a run themselves is being
-            added.
+            <Draft /> A way for you to start a run yourself is being added.
           </p>
         </Section>
 
