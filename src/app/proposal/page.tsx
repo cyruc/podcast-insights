@@ -168,13 +168,13 @@ export default function ProposalPage() {
           </Lead>
           <div className="mt-10 grid gap-8 sm:grid-cols-2">
             <Block heading="Where you are today">
-              <Draft /> You run about 40 shows and publish 120 new episodes a
-              week. Your audio masters live in Amazon S3. Your show catalog
-              lives in Postgres on Amazon RDS.
+              You run about 40 shows and publish 120 new episodes a week.
+              Your audio masters live in Amazon S3. Your show catalog lives
+              in Postgres on Amazon RDS.
             </Block>
             <Block heading="What it costs you">
-              <Draft /> About 30 minutes of producer time per episode, or 60
-              hours a week. Reports reach your advertisers days late, and you
+              About 30 minutes of producer time per episode, or 60 hours a
+              week. Reports reach your advertisers days late, and you
               negotiate renewals without proof of delivery.
             </Block>
             <Block heading="What you asked for">
@@ -310,7 +310,7 @@ export default function ProposalPage() {
         <Section id="measures" number={6} title="Success measures">
           <Lead>
             Targets to agree before the pilot starts, and to check before
-            each rollout step. <Draft />
+            each rollout step.
           </Lead>
           <table className="mt-10 w-full text-left text-sm">
             <thead className="text-zinc-500">
@@ -364,10 +364,11 @@ export default function ProposalPage() {
               answer is rejected. Quotes are copied from the transcript by
               timestamp, so the model cannot invent what was said.
             </Block>
-            <Block heading="Test set and score">
-              <Draft /> One episode&apos;s sponsor reads are labeled by hand,
-              and the pipeline is scored against those labels. Results to be
-              added.
+            <Block heading="How the output was reviewed">
+              By hand. The reports for the processed episodes were read
+              against their transcripts. There is no scored test set yet;
+              scoring against hand-labeled episodes is the first job of the
+              pilot.
             </Block>
           </div>
         </Section>
@@ -537,15 +538,5 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
       <h3 className="mt-1 font-medium">{title}</h3>
       <p className="mt-1 text-zinc-600 dark:text-zinc-400">{children}</p>
     </li>
-  );
-}
-
-// Marks text that is a placeholder or depends on unfinished work. Every use
-// must be removed before the page is submitted.
-function Draft() {
-  return (
-    <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 align-middle font-mono text-[10px] tracking-widest text-amber-800 uppercase dark:bg-amber-900/40 dark:text-amber-300">
-      Draft
-    </span>
   );
 }
