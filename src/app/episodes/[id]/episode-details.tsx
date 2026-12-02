@@ -2,13 +2,10 @@ import { notFound } from "next/navigation";
 import { adPosition, getEpisode } from "@/lib/episodes";
 import { FloatingNav } from "@/components/floating-nav";
 import { formatDate, formatTime } from "@/lib/format";
-import { FeedbackButtons } from "./feedback-buttons";
 import { SegmentList } from "./segment-list";
 
 // A Server Component: it runs only on the server and sends no JavaScript to
-// the browser. Only the two interactive parts ship JS: SegmentList (the
-// transcript filter) and FeedbackButtons (the check and cross on each
-// sponsor read).
+// the browser. Only one part ships JS: SegmentList, the transcript filter.
 export async function EpisodeDetails({
   params,
 }: Pick<PageProps<"/episodes/[id]">, "params">) {
@@ -53,7 +50,7 @@ export async function EpisodeDetails({
         {sponsorReads.length === 0 ? (
           <p className="mt-3 text-zinc-500">No sponsor reads detected.</p>
         ) : (
-          // On a phone the six columns are wider than the screen, so the
+          // On a phone the five columns are wider than the screen, so the
           // table scrolls sideways inside this wrapper instead of pushing the
           // whole page wider.
           <div className="mt-3 overflow-x-auto">
@@ -65,7 +62,6 @@ export async function EpisodeDetails({
                   <th className="py-2 font-medium">Starts</th>
                   <th className="py-2 font-medium">Length</th>
                   <th className="py-2 font-medium">Confidence</th>
-                  <th className="py-2 font-medium">Correct?</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -83,9 +79,6 @@ export async function EpisodeDetails({
                       {read.confidence !== undefined
                         ? `${Math.round(read.confidence * 100)}%`
                         : "—"}
-                    </td>
-                    <td className="py-2">
-                      <FeedbackButtons sponsor={read.label} />
                     </td>
                   </tr>
                 ))}
