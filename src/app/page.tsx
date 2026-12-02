@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getEpisodes } from "@/lib/episodes";
 import { formatDate, formatTime } from "@/lib/format";
+import { ProcessingRuns } from "./processing-runs";
 
 export default async function Home() {
   const episodes = await getEpisodes();
@@ -14,6 +15,9 @@ export default async function Home() {
       <Link href="/proposal" className="mt-4 inline-block text-sm text-zinc-500 hover:underline">
         Read the proposal →
       </Link>
+
+      {/* Live: the box for starting a run, and any runs in flight. */}
+      <ProcessingRuns />
 
       <ul className="mt-10 divide-y divide-zinc-200 dark:divide-zinc-800">
         {episodes.map((episode) => (

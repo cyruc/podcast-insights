@@ -2,13 +2,14 @@
 //
 // There is no AWS key in this project. Vercel gives each deployment a
 // short-lived OIDC token, and awsCredentialsProvider trades it with AWS STS
-// for temporary credentials under AWS_ROLE_ARN. That role can only list and
-// read this one bucket.
+// for temporary credentials under AWS_ROLE_ARN. That role can list, read and
+// add files in this one bucket. It cannot delete them or reach anything else.
 
 import {
   GetObjectCommand,
   HeadObjectCommand,
   NotFound,
+  PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -37,4 +38,16 @@ export async function signedAudioUrl(key: string): Promise<string> {
   return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), {
     expiresIn: 15 * 60,
   });
+}
+
+// Stores an audio file. Used only when the file is not in the bucket yet.
+export async function putAudio(key: string, audio: Buffer): Promise<void> {
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: audio,
+      ContentType: "audio/mpeg",
+    }),
+  );
 }

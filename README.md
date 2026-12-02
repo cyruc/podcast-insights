@@ -33,12 +33,13 @@ flowchart LR
   wf -. refreshes pages .-> app
 ```
 
-Each episode is one workflow run with four steps:
+Each episode is one workflow run with five steps:
 
 1. Read the show's RSS feed for the episode's title and date.
-2. Get the master audio file from S3 and transcribe it with ElevenLabs Scribe v2, which returns a timestamp for every word.
-3. Have GPT-5 mini write a summary and mark each stretch as content, sponsor read, cross-promotion, or self-promotion.
-4. Save the result to Postgres and refresh the cached pages for that episode.
+2. Make sure the audio is in the S3 bucket, copying it in from the podcast host if it isn't there yet.
+3. Transcribe the file from S3 with ElevenLabs Scribe v2, which returns a timestamp for every word.
+4. Have GPT-5 mini write a summary and mark each stretch as content, sponsor read, cross-promotion, or self-promotion.
+5. Save the result to Postgres and refresh the cached pages for that episode.
 
 A 33-minute episode takes about 80 seconds.
 
@@ -48,7 +49,7 @@ The code is in [`src/workflows`](src/workflows). `process-episode.ts` sets the o
 
 The audio and the catalog database. They are the network's systems of record and other tools already read from them, so moving them would add risk and no benefit.
 
-The audio sits in a private S3 bucket, and there is no AWS key in this project. Vercel gives each deployment a short-lived OIDC token. AWS trades that token for temporary credentials under a role that can only read the one bucket. The transcription provider gets a link to a single file that expires after 15 minutes. See [`src/lib/s3.ts`](src/lib/s3.ts).
+The audio sits in a private S3 bucket, and there is no AWS key in this project. Vercel gives each deployment a short-lived OIDC token. AWS trades that token for temporary credentials under a role that can read and add files in the one bucket, and cannot delete them or reach anything else. The transcription provider gets a link to a single file that expires after 15 minutes. See [`src/lib/s3.ts`](src/lib/s3.ts).
 
 The demo database is Postgres in AWS us-east-1, reached with the standard `pg` driver over TLS. Pointing the app at RDS means changing `DATABASE_URL` and nothing else.
 
@@ -66,7 +67,7 @@ The demo database is Postgres in AWS us-east-1, reached with the standard `pg` d
 - The model's answer is checked against a schema before anything is saved.
 - Saving overwrites the episode's row, which makes retries and reprocessing safe.
 - The episode page sends a shared static shell first and streams the episode in. The cost is that an unknown episode URL shows the 404 page with a 200 status. Prerendering only known episodes would fix that, but new episodes wouldn't appear until the next deploy.
-- Runs start from an authenticated `POST /api/process`. Polling feeds on a schedule would be the next step.
+- Runs start from the box on the home page or an authenticated `POST /api/process`. Polling feeds on a schedule would be the next step.
 
 ## Limitations
 
@@ -84,11 +85,11 @@ You need Node.js 20 or later, the Vercel CLI, a Postgres database, and an S3 buc
 npm install
 vercel link
 vercel env pull                                    # writes .env.local
-node --env-file=.env.local scripts/setup-db.mjs    # creates the table and two sample episodes
+node --env-file=.env.local scripts/setup-db.mjs    # creates the tables and two sample episodes
 npm run dev
 ```
 
-To process an episode, post a feed URL to a deployment. `episode` is a position in the feed (0 is the newest) or an episode id. The audio must already be in the bucket at `show/date-title.mp3`, for example `today-explained/2026-11-25-inheritance-now.mp3`.
+To process an episode, paste a feed address into the box on the home page, or post a feed URL to a deployment. `episode` is a position in the feed (0 is the newest) or an episode id. If the audio isn't already in the bucket at `show/date-title.mp3`, it is copied there from the feed.
 
 ```bash
 curl -X POST https://<deployment>/api/process \

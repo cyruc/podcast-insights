@@ -13,7 +13,9 @@ import { FatalError } from "workflow";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import type { Episode } from "@/lib/episodes";
-import { audioExists, signedAudioUrl } from "@/lib/s3";
+import { fetchPublic } from "@/lib/fetch-public";
+import { describeRun, enterStage, failRun, finishRun } from "@/lib/runs";
+import { audioExists, putAudio, signedAudioUrl } from "@/lib/s3";
 
 // Model IDs are plain strings because the AI SDK sends them through Vercel
 // AI Gateway by default. Swapping a model is a one-line change here, with no
@@ -27,7 +29,8 @@ export type FeedEpisode = {
   show: string;
   title: string;
   publishedAt: string; // ISO date
-  audioKey: string; // where the master audio file lives in the S3 bucket
+  audioKey: string; // where the audio file lives in the S3 bucket
+  audioUrl?: string; // the podcast host's copy, used if the bucket has none
 };
 
 // The parts of a feed <item> this code reads.
@@ -53,16 +56,22 @@ export type TranscriptLine = {
 // id. Positions shift every time a new episode publishes, so an id is the
 // stable way to ask for a specific one.
 export async function readFeed(
+  runId: string,
   feedUrl: string,
   episode: number | string,
 ): Promise<FeedEpisode> {
   "use step";
+  // Every step starts by recording its stage, which is what the progress
+  // bar on the home page reads.
+  await enterStage(runId, "feed");
 
   if (!feedUrl.startsWith("https://")) {
     throw new FatalError("Feed URL must start with https://");
   }
 
-  const response = await fetch(feedUrl);
+  // The feed URL can come from the form on the home page, so it is fetched
+  // with the check that refuses addresses inside the hosting network.
+  const response = await fetchPublic(feedUrl);
   if (!response.ok) {
     // A plain Error is retried, which is right for a feed that is briefly down.
     throw new Error(`Feed request failed with status ${response.status}`);
@@ -97,14 +106,19 @@ export async function readFeed(
   const title = String(item.title);
   const publishedAt = new Date(item.pubDate ?? "").toISOString().slice(0, 10);
 
+  const id = idOf(item);
+  // From here the progress card can show the episode's name.
+  await describeRun(runId, { id, show, title, publishedAt });
+
   return {
-    id: idOf(item),
+    id,
     show,
     title,
     publishedAt,
     // The bucket's naming convention: show/date-title.mp3, for example
     // today-explained/2026-11-22-the-rise-of-kidults.mp3
     audioKey: `${slug(show)}/${publishedAt}-${slug(title)}.mp3`,
+    audioUrl: item.enclosure?.["@_url"],
   };
 }
 
@@ -115,18 +129,71 @@ function slug(text: string): string {
     .replace(/^-|-$/g, "");
 }
 
-// Step 2: turn the audio into text with timestamps.
+// The largest audio file the copy step will accept. About two and a half
+// hours at a typical podcast bitrate.
+const MAX_AUDIO_BYTES = 150 * 1024 * 1024;
+
+// Step 2: make sure the episode's audio is in the S3 bucket.
+//
+// In the customer's setup their publishing system puts the master file in
+// the bucket, and this step finds it there and does nothing. For an episode
+// that is not in the bucket, it stands in for that system: it downloads the
+// podcast host's copy and stores it under the bucket's naming convention.
+// The host's copy has whatever ads were inserted on this download, so its
+// sponsor report describes this copy and not every listener's.
+export async function copyAudioToS3(
+  runId: string,
+  episode: FeedEpisode,
+): Promise<void> {
+  "use step";
+  await enterStage(runId, "copy");
+
+  if (await audioExists(episode.audioKey)) return;
+  if (!episode.audioUrl) {
+    throw new FatalError(
+      `No audio file at ${episode.audioKey} in the S3 bucket, and the feed has no audio link`,
+    );
+  }
+
+  const response = await fetchPublic(episode.audioUrl);
+  if (!response.ok || !response.body) {
+    throw new Error(`Audio download failed with status ${response.status}`);
+  }
+
+  // Count the bytes as they arrive; the size the server states up front can
+  // be missing or wrong.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_AUDIO_BYTES) {
+      await reader.cancel();
+      throw new FatalError("The audio file is larger than 150 MB");
+    }
+    chunks.push(value);
+  }
+
+  await putAudio(episode.audioKey, Buffer.concat(chunks));
+}
+
+// Step 3: turn the audio into text with timestamps.
 // This is the slow, paid step, which is why it is its own step: once it has
 // succeeded, its result is saved and never recomputed for this run.
 //
-// The audio is the master file in the customer's S3 bucket, not the copy the
-// podcast host serves. The host inserts different ads on each download, so
-// only the master gives the same result every time.
-export async function transcribeAudio(audioKey: string): Promise<{
+// The audio is read from the S3 bucket, never straight from the podcast
+// host, so every run of an episode works from the same stored file.
+export async function transcribeAudio(
+  runId: string,
+  audioKey: string,
+): Promise<{
   durationSec: number;
   lines: TranscriptLine[];
 }> {
   "use step";
+  await enterStage(runId, "transcribe");
 
   if (!(await audioExists(audioKey))) {
     // Retrying will not make the file appear, so skip the retries.
@@ -219,12 +286,14 @@ const analysisSchema = z.object({
 
 export type Analysis = z.infer<typeof analysisSchema>;
 
-// Step 3: split the transcript into chapters and promotional segments.
+// Step 4: split the transcript into chapters and promotional segments.
 export async function analyzeTranscript(
+  runId: string,
   episode: FeedEpisode,
   lines: TranscriptLine[],
 ): Promise<Analysis> {
   "use step";
+  await enterStage(runId, "analyze");
 
   // Each line is prefixed with its start time so the model can copy real
   // timestamps instead of estimating them.
@@ -250,9 +319,13 @@ export async function analyzeTranscript(
   return output;
 }
 
-// Step 4: save the result and refresh the cached pages.
-export async function saveEpisode(episode: Episode): Promise<void> {
+// Step 5: save the result and refresh the cached pages.
+export async function saveEpisode(
+  runId: string,
+  episode: Episode,
+): Promise<void> {
   "use step";
+  await enterStage(runId, "save");
 
   // ON CONFLICT makes this step safe to retry: a second attempt overwrites
   // the same row with the same data.
@@ -285,4 +358,18 @@ export async function saveEpisode(episode: Episode): Promise<void> {
   // the old list once more.
   revalidateTag("episodes", { expire: 0 });
   revalidateTag(`episode-${episode.id}`, { expire: 0 });
+
+  // Marked done last, so the home page only refreshes its list once the
+  // new episode is there to be read.
+  await finishRun(runId);
+}
+
+// Runs only when the workflow gives up: a step threw a FatalError or used
+// all its retries. It records why, so the progress card can show the reason.
+export async function markRunFailed(
+  runId: string,
+  message: string,
+): Promise<void> {
+  "use step";
+  await failRun(runId, message);
 }

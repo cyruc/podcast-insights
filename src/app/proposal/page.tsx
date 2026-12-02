@@ -221,7 +221,8 @@ export default function ProposalPage() {
             <Block heading="How Vercel reaches your data">
               No AWS key is stored in Vercel. Each deployment gets a
               short-lived identity token, and AWS trades it for temporary
-              credentials that can only read the audio bucket. The database is
+              credentials that can read and add files in the audio bucket, and
+              nothing else. The database is
               reached over a standard encrypted Postgres connection.
             </Block>
           </div>
@@ -284,9 +285,6 @@ export default function ProposalPage() {
               Write the report to Postgres and refresh the cached pages.
             </Step>
           </ol>
-          <p className="mt-8 text-sm text-zinc-500">
-            <Draft /> A way for you to start a run yourself is being added.
-          </p>
         </Section>
 
         <Section id="rollout" number={5} title="Rollout plan">

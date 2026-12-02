@@ -1,13 +1,16 @@
 // The episode-processing workflow:
-// feed -> audio from S3 -> transcript -> chapters and sponsors -> database.
+// feed -> audio into S3 -> transcript -> chapters and sponsors -> database.
 //
 // "use workflow" makes this function durable. It only decides the order of
 // the steps; the real work happens in steps.ts. If a deployment or a model
 // call fails halfway, the run continues from the last finished step.
 
+import { getWorkflowMetadata } from "workflow";
 import type { Episode, Segment } from "@/lib/episodes";
 import {
   analyzeTranscript,
+  copyAudioToS3,
+  markRunFailed,
   readFeed,
   saveEpisode,
   transcribeAudio,
@@ -20,30 +23,44 @@ export async function processEpisode(
 ): Promise<{ id: string; title: string }> {
   "use workflow";
 
-  const episode = await readFeed(feedUrl, episodeRef);
-  const { durationSec, lines } = await transcribeAudio(episode.audioKey);
-  const analysis = await analyzeTranscript(episode, lines);
+  // Each step gets the run's id so it can record its progress.
+  const { workflowRunId: runId } = getWorkflowMetadata();
 
-  // The model only chooses boundaries and labels. The words shown on the page
-  // are copied from the transcript by time range, so the model cannot invent
-  // a quote that was never said.
-  const segments: Segment[] = analysis.segments.map((segment) => ({
-    ...segment,
-    text: excerpt(lines, segment.start, segment.end),
-  }));
+  try {
+    const episode = await readFeed(runId, feedUrl, episodeRef);
+    await copyAudioToS3(runId, episode);
+    const { durationSec, lines } = await transcribeAudio(runId, episode.audioKey);
+    const analysis = await analyzeTranscript(runId, episode, lines);
 
-  const result: Episode = {
-    id: episode.id,
-    show: episode.show,
-    title: episode.title,
-    publishedAt: episode.publishedAt,
-    durationSec,
-    summary: analysis.summary,
-    segments,
-  };
-  await saveEpisode(result);
+    // The model only chooses boundaries and labels. The words shown on the page
+    // are copied from the transcript by time range, so the model cannot invent
+    // a quote that was never said.
+    const segments: Segment[] = analysis.segments.map((segment) => ({
+      ...segment,
+      text: excerpt(lines, segment.start, segment.end),
+    }));
 
-  return { id: result.id, title: result.title };
+    const result: Episode = {
+      id: episode.id,
+      show: episode.show,
+      title: episode.title,
+      publishedAt: episode.publishedAt,
+      durationSec,
+      summary: analysis.summary,
+      segments,
+    };
+    await saveEpisode(runId, result);
+
+    return { id: result.id, title: result.title };
+  } catch (error) {
+    // The run is over. Record the reason for the progress card, then rethrow
+    // so the run is still marked failed in the Vercel dashboard.
+    await markRunFailed(
+      runId,
+      error instanceof Error ? error.message : String(error),
+    );
+    throw error;
+  }
 }
 
 // The first few hundred characters spoken between two timestamps.

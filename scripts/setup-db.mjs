@@ -1,4 +1,4 @@
-// Creates the episodes table and loads the two sample episodes.
+// Creates the episodes and runs tables and loads the two sample episodes.
 // Safe to run more than once.
 //
 //   vercel env pull .env.local
