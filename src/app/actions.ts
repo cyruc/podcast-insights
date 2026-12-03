@@ -40,6 +40,6 @@ export async function startRun(
 
   // 0 is the newest episode in the feed.
   const run = await start(processEpisode, [feedUrl, 0]);
-  await queueRun(run.runId, "web");
+  await queueRun(run.runId);
   return { startedRunId: run.runId };
 }

@@ -28,7 +28,6 @@ export type Run = {
 };
 
 // Runs started from the form on the home page are open to anyone, and each
-// one costs money, so they are limited. Runs started through the
-// authenticated API are not counted.
+// one costs money, so they are limited.
 export const WEB_RUNS_PER_DAY = 10;
 export const WEB_RUNS_AT_ONCE = 2;

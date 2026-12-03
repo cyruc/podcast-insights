@@ -67,7 +67,7 @@ The demo database is Postgres in AWS us-east-1, reached with the standard `pg` d
 - The model's answer is checked against a schema before anything is saved.
 - Saving overwrites the episode's row, which makes retries and reprocessing safe.
 - The episode page sends a shared static shell first and streams the episode in. The cost is that an unknown episode URL shows the 404 page with a 200 status. Prerendering only known episodes would fix that, but new episodes wouldn't appear until the next deploy.
-- Runs start from the box on the home page or an authenticated `POST /api/process`. Polling feeds on a schedule would be the next step.
+- Runs start from the box on the home page. For a customer, the publishing system would start a run when an episode goes live, or the app would poll feeds on a schedule.
 
 ## Limitations
 
@@ -89,13 +89,6 @@ node --env-file=.env.local scripts/setup-db.mjs    # creates the tables and two 
 npm run dev
 ```
 
-To process an episode, paste a feed address into the box on the home page, or post a feed URL to a deployment. `episode` is a position in the feed (0 is the newest) or an episode id. If the audio isn't already in the bucket at `show/date-title.mp3`, it is copied there from the feed.
+To process an episode, paste a feed address into the box on the home page. It processes the newest episode in the feed. If the audio isn't already in the bucket at `show/date-title.mp3`, it is copied there from the feed.
 
-```bash
-curl -X POST https://<deployment>/api/process \
-  -H "Authorization: Bearer $PIPELINE_SECRET" \
-  -H "Content-Type: application/json" \
-  -d '{"feedUrl": "https://example.com/feed.xml", "episode": 0}'
-```
-
-Environment variables: `DATABASE_URL`, `PIPELINE_SECRET`, and for S3 `AWS_ROLE_ARN`, `AWS_REGION` and `AWS_S3_BUCKET`.
+Environment variables: `DATABASE_URL`, and for S3 `AWS_ROLE_ARN`, `AWS_REGION` and `AWS_S3_BUCKET`.
