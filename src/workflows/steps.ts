@@ -47,18 +47,13 @@ export type TranscriptLine = {
   text: string;
 };
 
-// Step 1: read the show's RSS feed and pick one episode.
+// Step 1: read the show's RSS feed and pick its newest episode.
 // The feed is the public interface of the customer's existing podcast host,
 // so nothing has to change on their side for this to work. The feed supplies
 // the episode's details; the audio itself comes from S3 in step 2.
-//
-// `episode` is either a position in the feed (0 is the newest) or an episode
-// id. Positions shift every time a new episode publishes, so an id is the
-// stable way to ask for a specific one.
 export async function readFeed(
   runId: string,
   feedUrl: string,
-  episode: number | string,
 ): Promise<FeedEpisode> {
   "use step";
   // Every step starts by recording its stage, which is what the progress
@@ -94,12 +89,10 @@ export async function readFeed(
       .slice(0, 12);
   };
 
-  const item =
-    typeof episode === "number"
-      ? items[episode]
-      : items.find((candidate) => idOf(candidate) === episode);
+  // Feeds list the newest episode first.
+  const item = items[0];
   if (!item) {
-    throw new FatalError(`No episode "${episode}" in this feed`);
+    throw new FatalError("This feed has no episodes");
   }
 
   const show = String(channel.title);

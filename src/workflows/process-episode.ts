@@ -19,7 +19,6 @@ import {
 
 export async function processEpisode(
   feedUrl: string,
-  episodeRef: number | string, // position in the feed, or an episode id
 ): Promise<{ id: string; title: string }> {
   "use workflow";
 
@@ -27,7 +26,7 @@ export async function processEpisode(
   const { workflowRunId: runId } = getWorkflowMetadata();
 
   try {
-    const episode = await readFeed(runId, feedUrl, episodeRef);
+    const episode = await readFeed(runId, feedUrl);
     await copyAudioToS3(runId, episode);
     const { durationSec, lines } = await transcribeAudio(runId, episode.audioKey);
     const analysis = await analyzeTranscript(runId, episode, lines);

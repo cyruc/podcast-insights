@@ -9,7 +9,7 @@ export type Segment = {
   type: SegmentType;
   label: string; // chapter title for content, sponsor or show name otherwise
   text: string; // transcript excerpt
-  confidence?: number; // set by the classifier for non-content segments
+  confidence?: number; // the model's own estimate, from 0 to 1
 };
 
 export type Episode = {
