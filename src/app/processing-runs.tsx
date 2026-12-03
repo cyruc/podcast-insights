@@ -129,6 +129,8 @@ export function ProcessingRuns() {
 const EXAMPLE_FEEDS = [
   { show: "Darknet Diaries", url: "https://feeds.megaphone.fm/darknetdiaries" },
   { show: "Radiolab", url: "https://feeds.simplecast.com/EmVW7VGp" },
+  { show: "Prof G Markets", url: "https://feeds.megaphone.fm/profgmarkets" },
+  { show: "Prof G Pod", url: "https://feeds.megaphone.fm/WWO6655869236" },
 ];
 
 // The box for starting a run. Submitting it calls the startRun Server
