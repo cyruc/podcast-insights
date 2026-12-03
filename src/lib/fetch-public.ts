@@ -28,6 +28,9 @@ privateRanges.addSubnet("fc00::", 7, "ipv6");
 privateRanges.addSubnet("fe80::", 10, "ipv6");
 
 const MAX_REDIRECTS = 10;
+// How long a server gets to start answering. Without a limit, one that
+// never answers would hold the run open.
+const RESPONSE_TIMEOUT_MS = 30_000;
 
 async function assertPublic(url: URL): Promise<void> {
   if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -50,10 +53,26 @@ export async function fetchPublic(input: string): Promise<Response> {
   let url = new URL(input);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     await assertPublic(url);
-    const response = await fetch(url, {
-      redirect: "manual", // follow redirects here, so each one is checked
-      headers: { "User-Agent": "podcast-insights/1.0" },
-    });
+    // The timer covers the wait for the response to start, not the download
+    // that follows, so a large audio file is not cut off part-way.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), RESPONSE_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        redirect: "manual", // follow redirects here, so each one is checked
+        headers: { "User-Agent": "podcast-insights/1.0" },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        // A plain Error, so the step is retried in case the server was busy.
+        throw new Error(`${url.hostname} did not answer within 30 seconds`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
       url = new URL(location, url);
