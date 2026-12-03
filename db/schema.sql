@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS episodes (
 );
 
 -- One row per processing run, so the site can show progress while a run is
--- in flight. The route creates the row when a run is queued, and each step
+-- in flight. The home page form creates the row when a run is queued, and each step
 -- of the workflow updates it.
 --
 -- stage_started maps a stage name to the time it began, for example
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS episodes (
 -- the gap to the next stage's start, so no step has to record its own end.
 CREATE TABLE IF NOT EXISTS runs (
   run_id        text PRIMARY KEY,
-  source        text NOT NULL DEFAULT 'api',     -- api, or web for the home page form
+  source        text NOT NULL DEFAULT 'api',     -- web for runs started from the home page form
   status        text NOT NULL DEFAULT 'running', -- running, done or failed
   stage         text NOT NULL DEFAULT 'queue',   -- the stage it is in, or failed in
   stage_started jsonb NOT NULL DEFAULT '{}',

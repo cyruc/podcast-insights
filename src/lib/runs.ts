@@ -11,19 +11,15 @@ import {
   type StageId,
 } from "./run-stages";
 
-// Called as soon as a run is queued. "source" says whether it came from the
-// home page form ("web") or the authenticated API ("api"). The first step can
+// Called as soon as the home page form queues a run. The first step can
 // start before this insert lands; then the row exists and only its source is
 // filled in.
-export async function queueRun(
-  runId: string,
-  source: "web" | "api",
-): Promise<void> {
+export async function queueRun(runId: string): Promise<void> {
   await db.query(
     `INSERT INTO runs (run_id, source, stage_started)
-     VALUES ($1, $2, jsonb_build_object('queue', now()))
+     VALUES ($1, 'web', jsonb_build_object('queue', now()))
      ON CONFLICT (run_id) DO UPDATE SET source = EXCLUDED.source`,
-    [runId, source],
+    [runId],
   );
 }
 
