@@ -30,7 +30,7 @@ const sections = [
 const choices = [
   {
     name: "Workflows",
-    job: "Runs the four processing steps for each episode.",
+    job: "Runs the five processing steps for each episode.",
     why: "Each step saves its result. If analysis fails, only analysis is retried, and the transcription already paid for is kept.",
     tradeoff:
       "A new programming model for your team to learn, and one more place to look when a run fails.",
@@ -204,7 +204,7 @@ export default function ProposalPage() {
               <Node name="Amazon S3" detail="Audio masters" stays />
               <Node
                 name="Vercel Workflow"
-                detail="Read feed → transcribe → analyze → save"
+                detail="Read feed → find audio → transcribe → analyze → save"
                 accent
               />
               <Node name="AI Gateway" detail="Transcription and analysis models" accent />
@@ -267,21 +267,25 @@ export default function ProposalPage() {
               text="New episodes appear here when the pipeline saves them, with no redeploy."
             />
           </div>
-          <ol className="mt-10 grid gap-6 text-sm sm:grid-cols-4">
+          <ol className="mt-10 grid gap-6 text-sm sm:grid-cols-3">
             <Step n={1} title="Read the feed">
               Fetch the show&apos;s RSS feed for the episode&apos;s title and
               date.
             </Step>
-            <Step n={2} title="Transcribe">
-              The master file is read from S3. ElevenLabs Scribe v2, through
-              AI Gateway, returns the text with a timestamp for every word.
+            <Step n={2} title="Find the audio">
+              Look for the master file in your S3 bucket. In this demo, a
+              file that is missing is copied in from the podcast host first.
             </Step>
-            <Step n={3} title="Analyze">
+            <Step n={3} title="Transcribe">
+              The file is read from S3. ElevenLabs Scribe v2, through AI
+              Gateway, returns the text with a timestamp for every word.
+            </Step>
+            <Step n={4} title="Analyze">
               GPT-5 mini, through AI Gateway, picks time ranges and labels
               them as content, sponsor or promotion. The quoted text is
               copied from the transcript, so it cannot invent what was said.
             </Step>
-            <Step n={4} title="Save">
+            <Step n={5} title="Save">
               Write the report to Postgres and refresh the cached pages.
             </Step>
           </ol>
