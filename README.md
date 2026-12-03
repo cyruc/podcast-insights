@@ -49,7 +49,7 @@ The code is in [`src/workflows`](src/workflows). `process-episode.ts` sets the o
 
 The audio and the catalog database. They are the network's systems of record and other tools already read from them, so moving them would add risk and no benefit.
 
-The audio sits in a private S3 bucket, and there is no AWS key in this project. Vercel gives each deployment a short-lived OIDC token. AWS trades that token for temporary credentials under a role that can read and add files in the one bucket, and cannot delete them or reach anything else. The transcription provider gets a link to a single file that expires after 15 minutes. See [`src/lib/s3.ts`](src/lib/s3.ts).
+The audio sits in a private S3 bucket, and there is no AWS key in this project. Vercel gives each deployment a short-lived OIDC token. AWS trades that token for temporary credentials under a role that can read and add files in the one bucket, and cannot delete them or reach anything else. The transcription step reads one file through a link that expires after 15 minutes, then sends the audio to the model through AI Gateway. See [`src/lib/s3.ts`](src/lib/s3.ts).
 
 The demo database is Postgres in AWS us-east-1, reached with the standard `pg` driver over TLS. Pointing the app at RDS means changing `DATABASE_URL` and nothing else.
 
@@ -89,6 +89,6 @@ node --env-file=.env.local scripts/setup-db.mjs    # creates the tables and two 
 npm run dev
 ```
 
-To process an episode, paste a feed address into the box on the home page. It processes the newest episode in the feed. If the audio isn't already in the bucket at `show/date-title.mp3`, it is copied there from the feed.
+To process an episode, paste a feed address into the box on the home page, or pick one of the examples under it. It processes the newest episode in the feed. If the audio isn't already in the bucket at `show/date-title.mp3`, it is copied there from the feed.
 
 Environment variables: `DATABASE_URL`, and for S3 `AWS_ROLE_ARN`, `AWS_REGION` and `AWS_S3_BUCKET`.

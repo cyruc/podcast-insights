@@ -32,8 +32,9 @@ export async function audioExists(key: string): Promise<boolean> {
   }
 }
 
-// A link to one audio file that stops working after 15 minutes. The bucket
-// stays private; the transcription provider gets only this link.
+// A link to one audio file that stops working after 15 minutes. The
+// transcription step reads the file through it and sends the audio to the
+// model. The bucket stays private and the link is never stored.
 export async function signedAudioUrl(key: string): Promise<string> {
   return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), {
     expiresIn: 15 * 60,
