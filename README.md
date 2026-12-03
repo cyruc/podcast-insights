@@ -79,7 +79,7 @@ The demo database is Postgres in AWS us-east-1, reached with the standard `pg` d
 
 ## Running it
 
-You need Node.js 20 or later, the Vercel CLI, a Postgres database, and an S3 bucket with an IAM role that trusts your Vercel team's OIDC issuer.
+You need Node.js 22.18 or later, the Vercel CLI, a Postgres database, and an S3 bucket with an IAM role that trusts your Vercel team's OIDC issuer.
 
 ```bash
 npm install

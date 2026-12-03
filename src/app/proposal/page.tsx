@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     "Sponsor reports for every episode, without moving audio or the catalog out of AWS.",
 };
 
-const DEMO_EPISODE = "/episodes/b5905200ea97";
+const DEMO_EPISODE = "/episodes/7237ed4bb1dc";
 const REPO_URL = "https://github.com/cyruc/podcast-insights";
 
 const sections = [
