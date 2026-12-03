@@ -125,6 +125,12 @@ export function ProcessingRuns() {
   );
 }
 
+// Feeds a visitor can try without looking one up.
+const EXAMPLE_FEEDS = [
+  { show: "Darknet Diaries", url: "https://feeds.megaphone.fm/darknetdiaries" },
+  { show: "Radiolab", url: "https://feeds.simplecast.com/EmVW7VGp" },
+];
+
 // The box for starting a run. Submitting it calls the startRun Server
 // Action; useActionState gives back the action's answer and whether it is
 // still in flight.
@@ -149,6 +155,8 @@ function StartRunForm({
   }, [state.startedRunId]);
 
   const usedUp = runsLeft === 0;
+  // Held in state so the example buttons can fill the box.
+  const [feedUrl, setFeedUrl] = useState("");
 
   return (
     <form
@@ -165,6 +173,8 @@ function StartRunForm({
           type="url"
           required
           placeholder="https://example.com/feed.xml"
+          value={feedUrl}
+          onChange={(event) => setFeedUrl(event.target.value)}
           className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-zinc-500 dark:border-zinc-700"
         />
         <button
@@ -175,6 +185,19 @@ function StartRunForm({
           {pending ? "Starting…" : "Process"}
         </button>
       </div>
+      <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        Or try one:
+        {EXAMPLE_FEEDS.map((feed) => (
+          <button
+            key={feed.url}
+            type="button"
+            onClick={() => setFeedUrl(feed.url)}
+            className="rounded-full border border-zinc-300 px-2.5 py-1 text-zinc-700 transition-colors hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-zinc-500"
+          >
+            {feed.show}
+          </button>
+        ))}
+      </p>
       {state.error && (
         <p role="alert" className="mt-2 text-sm text-rose-700 dark:text-rose-400">
           {state.error}

@@ -32,13 +32,30 @@ export async function startRun(
     return { error: "Enter a feed address that starts with https://" };
   }
 
-  if ((await webRunsLeft()) === 0) {
+  let runId: string;
+  try {
+    if ((await webRunsLeft()) === 0) {
+      return {
+        error: "The demo's run allowance is used up for now. Try again later.",
+      };
+    }
+    runId = (await start(processEpisode, [feedUrl])).runId;
+  } catch (error) {
+    // The visitor gets a message in the form instead of an error page. The
+    // cause is in the function logs.
+    console.error("Could not start a run", error);
     return {
-      error: "The demo's run allowance is used up for now. Try again later.",
+      error:
+        "We couldn't start that run, and nothing was processed. Please try again in a moment.",
     };
   }
 
-  const run = await start(processEpisode, [feedUrl]);
-  await queueRun(run.runId);
-  return { startedRunId: run.runId };
+  try {
+    await queueRun(runId);
+  } catch (error) {
+    // The run has started. Its first step records it, so the card appears a
+    // moment later than usual.
+    console.error("Could not record the queued run", error);
+  }
+  return { startedRunId: runId };
 }

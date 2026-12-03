@@ -40,7 +40,7 @@ const choices = [
     job: "Makes the two model calls: ElevenLabs Scribe v2 for a timestamped transcript, then GPT-5 mini to label each segment.",
     why: "There are no provider keys to store or rotate, and both models are on one bill. Changing a model is a one-line change, with no new vendor contract.",
     tradeoff:
-      "Model calls leave AWS. If you need them to stay, Bedrock can sit behind the gateway as a provider.",
+      "Audio and transcripts leave AWS while a model works on them; the stored copies never do. If you need model calls to stay in AWS too, Bedrock can sit behind the gateway as a provider.",
   },
   {
     name: "Next.js Cache Components",
@@ -96,9 +96,9 @@ const measures = [
     to: "Under $0.50",
   },
   {
-    metric: "Audio and catalog data moved out of AWS",
-    from: "",
-    to: "None",
+    metric: "Where your audio and catalog live",
+    from: "AWS",
+    to: "AWS, unchanged",
   },
 ];
 
